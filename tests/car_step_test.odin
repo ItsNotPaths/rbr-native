@@ -60,14 +60,16 @@ put_in_world :: proc(test: ^testing.T, world: ^sim.Sim) {
 	world.world = link
 }
 
-drive :: proc(test: ^testing.T, car: ^sim.Car, tyre: sim.Tyre, state: ^sim.Car_State, controls: sim.Controls, seconds: f32) {
+// Returns the last step's report.
+drive :: proc(test: ^testing.T, car: ^sim.Car, tyre: sim.Tyre, state: ^sim.Car_State, controls: sim.Controls, seconds: f32) -> (report: sim.Car_Report) {
 	level := flat_gravel()
 	link, started := sim.start_world(car^, level, state.body, context.temp_allocator)
 	testing.expect(test, started)
 	if !started do return
 	defer sim.end_world(link, context.temp_allocator)
 	events: sim.Events
-	for _ in 0 ..< int(seconds / sim.STEP_TIME) do sim.step_car(car^, tyre, level, &link, {.Clutch_Help}, state, controls, sim.STEP_TIME, &events)
+	for _ in 0 ..< int(seconds / sim.STEP_TIME) do sim.step_car(car^, tyre, level, &link, {.Clutch_Help}, state, controls, sim.STEP_TIME, &events, &report)
+	return
 }
 
 @(test)
@@ -90,4 +92,29 @@ car_settles_drives_and_stops_on_flat_gravel :: proc(test: ^testing.T) {
 
 	drive(test, car, tyre, &state, {brake = 1}, 4)
 	testing.expectf(test, linalg.length(state.body.velocity) < 0.5, "after 4 s of braking: %v m/s", linalg.length(state.body.velocity))
+}
+
+// the wheel odometer counts wheelspin and lockup, the ground one only the body's travel
+@(test)
+odometers_part_in_wheelspin_and_lockup :: proc(test: ^testing.T) {
+	defer free_all(context.temp_allocator)
+	car, tyre, built := built_xsara(test)
+	if !built do return
+	state := sim.rest_car(car^, .Full, {0, 0, 0.6}, 1)
+	drive(test, car, tyre, &state, {}, 4.5) // through the start hold
+
+	ground, wheel := state.ground_distance, state.wheel_distance
+	report := drive(test, car, tyre, &state, {throttle = 1, gear = sim.Select_Gear{sim.Forward_Gear{0}}}, 1)
+	launch_ground, launch_wheel := state.ground_distance - ground, state.wheel_distance - wheel
+	testing.expectf(test, launch_ground > 0.2 && launch_wheel > launch_ground, "launch: ground %v m, wheels %v m", launch_ground, launch_wheel)
+	testing.expect(test, report.engine_running)
+	driven, has_driven := report.driven.?
+	testing.expect(test, has_driven)
+	for wheel_report, corner in driven.wheels do testing.expectf(test, wheel_report.output.tyre != nil, "%v not pressed", corner)
+
+	drive(test, car, tyre, &state, {throttle = 1}, 2)
+	ground, wheel = state.ground_distance, state.wheel_distance
+	drive(test, car, tyre, &state, {brake = 1, clutch = 1}, 0.5)
+	stop_ground, stop_wheel := state.ground_distance - ground, state.wheel_distance - wheel
+	testing.expectf(test, stop_ground > 1 && stop_wheel < stop_ground, "locked: ground %v m, wheels %v m", stop_ground, stop_wheel)
 }
