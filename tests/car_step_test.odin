@@ -38,6 +38,7 @@ built_xsara :: proc(test: ^testing.T) -> (car: ^sim.Car, tyre: sim.Tyre, built: 
 	hull, hull_problem := importer.import_hull(nodes, car.centre_of_gravity, context.temp_allocator)
 	testing.expect_value(test, hull_problem, "")
 	car.hull = hull
+	importer.import_part_hulls(car, nodes, &reader)
 	tyres := import_tyres_of(test, archive, "michelin")
 	importer.extract_tyre_constants(run, &tyres, &reader)
 	for problem in reader.problems do testing.expectf(test, false, "%s", problem)
