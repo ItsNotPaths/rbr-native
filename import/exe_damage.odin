@@ -60,7 +60,7 @@ extract_damage :: proc(run: ^exe.Run, table: ^sim.Damage_Table, reader: ^Field_R
 	table[0].dent_scale = 0
 }
 
-// What an entry's code does in the sim. Codes the sim does not model (the gearbox, a wheel's drive coming off, the
+// What an entry's code does in the sim. Codes the sim does not model (a wheel's drive coming off, the
 // lamp set no model has a mesh for, flags nothing read, empty ones) are left out; each entry drew a random scatter, so
 // the ones kept may see different draws than in the original, with the same spread.
 // The game kept a window's crack as flags it drew from: four for the windscreen, a half each by even and odd, and one
@@ -74,6 +74,8 @@ damage_entry :: proc(reader: ^Field_Reader, code: int, threshold, gain: f32, ind
 		entry.effect = .Radiator_Hole
 	case 1:
 		entry.effect = .Gears
+	case 2:
+		entry.effect = .Gearbox
 	case 3:
 		entry.effect = .Intake_Leak
 	case 25:

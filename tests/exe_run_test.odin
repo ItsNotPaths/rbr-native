@@ -159,7 +159,7 @@ exe_damage_table :: proc(test: ^testing.T) {
 
 	total := 0
 	for zone in table do total += zone.entry_count
-	testing.expect_value(test, total, 57) // 69 in the original, less the gearbox, wheel drive, unused lamp set and flags
+	testing.expect_value(test, total, 59) // 69 in the original, less the wheel drive, unused lamp set and flags
 
 	eight := table[8]
 	testing.expect_value(test, eight.entry_count, 3)
