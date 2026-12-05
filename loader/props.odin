@@ -73,7 +73,7 @@ add_moving_props :: proc(props: ^Moving_Props, materials: ^[dynamic]sim.Material
 				body = {inverse_mass = free.inverse_mass, inverse_inertia = matrix[3, 3]f32{free.inverse_inertia.x, 0, 0, 0, free.inverse_inertia.y, 0, 0, 0, free.inverse_inertia.z}},
 				wheels_pass = body_wheels_pass(bodies, shape.body),
 			}
-			if sleep, sleeps := free.sleep.?; sleeps do kind.sleep = sim.Prop_Sleep{sleep.delay, sleep.speed, sleep.angular_speed}
+			if sleep, sleeps := free.sleep.?; sleeps do kind.sleep = sim.Sleep_Rule{sleep.delay, sleep.speed, sleep.angular_speed}
 			if free.inverse_mass <= 0 do return fmt.tprintf("prop body %s: moves without a mass", shape.name)
 			append(&props.bodies, kind)
 			body = len(props.bodies) - 1

@@ -23,7 +23,7 @@ cube_level :: proc(test: ^testing.T, places: ..[3]f32) -> sim.Level {
 		props        = make([]sim.Level_Prop, len(places), context.temp_allocator),
 	}
 	level.prop_shapes[0] = {hull, 0}
-	level.prop_bodies[0] = {body = cube_body(0.1), sleep = sim.Prop_Sleep{0.5, 0.1, 0.2}}
+	level.prop_bodies[0] = {body = cube_body(0.1), sleep = sim.Sleep_Rule{0.5, 0.1, 0.2}}
 	for place, index in places do level.props[index] = {rest = {place, 1}, scale = 1}
 	return level
 }

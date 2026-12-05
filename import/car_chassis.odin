@@ -76,6 +76,18 @@ import_chassis :: proc(car: ^sim.Car, files: Car_Files, reader: ^Field_Reader) {
 	for &mount, part in car.mounts {
 		mount.point = def_vector(reader, files, MOUNTED_NAMES[part], "vecBasePoint_PRF") - centre
 		mount.mass = 1 / def_number(reader, files, MOUNTED_NAMES[part], "InverseMass")
+		mount.sleep = part_sleep(reader, files, MOUNTED_NAMES[part])
+	}
+}
+
+// how a part torn off comes to sleep; none when it is not Sleepable
+@(private = "file")
+part_sleep :: proc(reader: ^Field_Reader, files: Car_Files, name: string) -> Maybe(sim.Sleep_Rule) {
+	if !def_has(files, name, "Sleepable") || def_number(reader, files, name, "Sleepable") == 0 do return nil
+	return sim.Sleep_Rule {
+		delay = def_number(reader, files, name, "SleepDelay"),
+		speed = def_number(reader, files, name, "LinearSleepVelocity"),
+		angular_speed = def_number(reader, files, name, "AngularSleepVelocity"),
 	}
 }
 
@@ -164,6 +176,7 @@ import_hinge :: proc(reader: ^Field_Reader, files: Car_Files, name: string, cent
 		}
 	}
 	hinge.starts_free = def_has(files, name, "Unlocked") && def_number(reader, files, name, "Unlocked") != 0
+	hinge.sleep = part_sleep(reader, files, name)
 	return hinge
 }
 

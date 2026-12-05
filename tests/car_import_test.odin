@@ -105,6 +105,11 @@ car_import_folds_the_hinge_frames :: proc(test: ^testing.T) {
 	// at rest the part's own frame is turned as its face is: the door's face is -z in its own frame
 	turned := linalg.quaternion_mul_vector3(door.rest, [3]f32{0, 0, -1})
 	testing.expectf(test, close_to(turned, door.face_normal), "rest turns -z to %v", turned)
+
+	// torn off, a part sleeps by its own rule: the doors, bumpers and wing sooner, the bonnet and exhaust later
+	testing.expect_value(test, door.sleep, sim.Sleep_Rule{0.5, 0.5, 6})
+	testing.expect_value(test, xsara.hinges[.Bonnet].sleep, sim.Sleep_Rule{2, 0.5, 1})
+	testing.expect_value(test, xsara.mounts[.Front_Bumper].sleep, sim.Sleep_Rule{0.5, 0.5, 6})
 }
 
 near_ratio :: proc(value, expected: f32) -> bool {
