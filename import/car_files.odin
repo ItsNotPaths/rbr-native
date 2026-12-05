@@ -14,10 +14,17 @@ Car_Files_Error :: enum {
 }
 
 // A car's files for one surface out of physics.rbz, in the order the game read them; name is the one that failed.
+// The world's physics.lsp comes first: its Car def is the base the car's own layer over, and the only place most
+// cars' automatic shift points are.
 read_car_files :: proc(archive: []Rbz_Entry, car, surface: string, allocator := context.allocator) -> (files: Car_Files, name: string, error: Car_Files_Error) {
 	files.defs = make(Def_Table, allocator)
-	for part in ([]string{"common", surface}) {
-		name = fmt.aprintf("Physics/%s/%s.lsp", car, part, allocator = allocator)
+	names := [?]string {
+		"Physics/physics.lsp",
+		fmt.aprintf("Physics/%s/common.lsp", car, allocator = allocator),
+		fmt.aprintf("Physics/%s/%s.lsp", car, surface, allocator = allocator),
+	}
+	for file_name in names {
+		name = file_name
 		file := read_archive_lsp(archive, name, allocator) or_return
 		if load_defs(&files.defs, file) != .None do return files, name, .Bad_File
 	}

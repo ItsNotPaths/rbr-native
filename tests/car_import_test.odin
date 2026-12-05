@@ -124,8 +124,11 @@ car_import_powertrain :: proc(test: ^testing.T) {
 	testing.expectf(test, near_ratio(xsara.drivetrain.final_ratio, (35.0 / 9) / (22.0 / 28)), "final %v", xsara.drivetrain.final_ratio)
 	testing.expect_value(test, xsara.drivetrain.brakes[.Front_Left].handbrake_pressure, 0)
 	testing.expect_value(test, xsara.drivetrain.brakes[.Rear_Left].handbrake_pressure, 15e6)
-	_, shifts := xsara.control_unit.shift_points[0].up.?
-	testing.expect(test, !shifts)
+	// from the base Car def in physics.lsp, which the Xsara's own files leave as it is
+	first_upshift, shifts := xsara.control_unit.shift_points[0].up.?
+	testing.expectf(test, shifts && abs(first_upshift - 6200 * math.PI / 30) < 0.01, "first gear's upshift %v", xsara.control_unit.shift_points[0].up)
+	_, first_downshift := xsara.control_unit.shift_points[0].down.?
+	testing.expect(test, !first_downshift, "first gear has no downshift")
 	testing.expect_value(test, xsara.control_unit.locks[.Centre].brake[1], 0.1)
 
 	// the Subarus' tarmac setup picks a shorter drop gear
