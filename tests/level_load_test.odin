@@ -74,7 +74,7 @@ level_loads_the_asked_surfaces_and_route :: proc(test: ^testing.T) {
 	defer os.remove_all(folder)
 	testing.expect(test, os.make_directory_all(folder) == nil)
 
-	table := dataset.Material_Table{{{"Gravel", {kind = .Gravel, response = sim.Bounce{}}}, {"Snow", {kind = .Snow, response = sim.Bounce{}}}}}
+	table := dataset.Material_Table{{{"Gravel", {kind = .Gravel, response = sim.Bounce{}}}, {"Snow", {kind = .Snow, response = sim.Bounce{}}}, {"Tarmac_Fine_Clean_Dry", {kind = .Tarmac, response = sim.Bounce{}}}}}
 	write_form(test, folder, "materials.forms", table)
 	maps := [2]dataset.Surface_Map{{16, 16, make([]u8, 256)}, {16, 16, make([]u8, 256)}}
 	slice.fill(maps[1].surfaces, 1)
@@ -99,7 +99,8 @@ level_loads_the_asked_surfaces_and_route :: proc(test: ^testing.T) {
 
 	level, error := loader.load_level(folder, materials, bodies, .Wet, .Worn)
 	testing.expect_value(test, error.problem, "")
-	testing.expect_value(test, len(level.materials), 4) // the post's Gravel and the cone's get their own
+	testing.expect_value(test, len(level.materials), 5) // the post's Gravel and the cone's get their own, and a torn part's
+	if int(level.body_material) < len(level.materials) do testing.expect_value(test, level.materials[level.body_material].kind, sim.Surface_Kind.Tarmac)
 	testing.expect_value(test, len(level.props), 1)
 	if len(level.props) == 1 do testing.expect_value(test, level.props[0].rest.position, [3]f32{30, 0, 0})
 	top, on_post := sim.ground_hit(level, {20.5, 0.5, 5}, {0, 0, -1}, 10)
@@ -127,6 +128,9 @@ level_loads_the_asked_surfaces_and_route :: proc(test: ^testing.T) {
 	write_form(test, folder, "materials.forms", dataset.Material_Table{table.materials[:1]})
 	_, no_material := loader.load_level(folder, materials, bodies, .Wet, .Worn)
 	testing.expect(test, strings.contains(no_material.problem, "Snow is not in"))
+	write_form(test, folder, "materials.forms", dataset.Material_Table{table.materials[:2]})
+	_, no_body := loader.load_level(folder, materials, bodies, .Wet, .Worn)
+	testing.expect(test, strings.contains(no_body.problem, "no Tarmac_Fine_Clean_Dry"))
 }
 
 // Two triangles in the stage's frame: one flat at the origin, one beside it on map 1.

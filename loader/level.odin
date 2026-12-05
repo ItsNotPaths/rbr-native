@@ -68,6 +68,8 @@ Level_Parts :: struct {
 	route:          dataset.Stage_Route,
 }
 
+BODY_SURFACE :: "Tarmac_Fine_Clean_Dry" // a torn part, later another car: what a wheel or a touch meets on it
+
 // The parts as the sim drives them: fixed props join the ground; props that move get their hulls, bodies and a grid
 // of their rest places; soft volumes are filed by what they cover seen from above. name: the level's, for its problems.
 assemble_level :: proc(parts: Level_Parts, bodies: dataset.Prop_Body_Table, table: dataset.Material_Table, name: string, allocator := context.allocator) -> (level: sim.Level, error: Load_Error) {
@@ -76,6 +78,11 @@ assemble_level :: proc(parts: Level_Parts, bodies: dataset.Prop_Body_Table, tabl
 	if prop_problem := add_fixed_props(&props, prop_collision, bodies, table); prop_problem != "" do return level, problem("%s: %s", name, prop_problem, allocator = allocator)
 	moving := Moving_Props{make([dynamic]sim.Prop_Shape, allocator), make([dynamic]sim.Prop_Body, allocator), make([dynamic]sim.Level_Prop, allocator)}
 	if prop_problem := add_moving_props(&moving, &props.materials, prop_collision, bodies, table, allocator); prop_problem != "" do return level, problem("%s: %s", name, prop_problem, allocator = allocator)
+	body, has_body := material_by_name(table, BODY_SURFACE)
+	if !has_body do return level, problem("%s: no %s in the materials", name, BODY_SURFACE, allocator = allocator)
+	if len(props.materials) > int(max(u8)) do return level, problem("%s: more surfaces than a map cell names", name, allocator = allocator)
+	append(&props.materials, body)
+	level.body_material = u8(len(props.materials) - 1)
 	level.ground = props.triangles[:]
 	level.materials = props.materials[:]
 	level.surface_maps = props.surface_maps[:]

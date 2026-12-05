@@ -31,8 +31,8 @@ Breakage :: enum {
 
 @(private = "file")
 level_table :: proc() -> (table: dataset.Material_Table, bodies: dataset.Prop_Body_Table) {
-	materials := make([]dataset.Named_Material, 5, context.temp_allocator)
-	for name, index in ([5]string{"Gravel_Fine_Shallow_Dry", "Gravel_Fine_Shallow_Damp", "Gravel_Fine_Shallow_Wet", "Snowwall", "Rock_Small"}) {
+	materials := make([]dataset.Named_Material, 6, context.temp_allocator)
+	for name, index in ([6]string{"Gravel_Fine_Shallow_Dry", "Gravel_Fine_Shallow_Damp", "Gravel_Fine_Shallow_Wet", "Snowwall", "Rock_Small", "Tarmac_Fine_Clean_Dry"}) {
 		materials[index] = {name, {static_friction = f32(index + 1), response = sim.Bounce{}}}
 	}
 	named := make([]dataset.Named_Prop_Body, 2, context.temp_allocator)
