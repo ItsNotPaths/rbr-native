@@ -261,6 +261,9 @@ answer_stub :: proc "c" (engine: ^unicorn.Engine, address: u64, size: u32, data:
 			return
 		}
 	case "??3@YAXPAX@Z", "free": // operator delete, free: the heap is not reused
+	case "_isnan": // a double, low word first
+		value := transmute(f64)(u64(arguments[1]) << 32 | u64(arguments[0]))
+		result = u32(value != value)
 	case:
 		stop_run(run, .Unknown_Import, run.imports[index])
 		return
