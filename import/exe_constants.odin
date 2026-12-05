@@ -11,6 +11,7 @@ DRIVE_STATE_PATTERN :: "6a ff 68 ?? ?? ?? ?? 64 a1 00 00 00 00 50 64 89 25 00 00
 DRIVE_DEF_PATTERN :: "6a ff 68 ?? ?? ?? ?? 64 a1 00 00 00 00 50 64 89 25 00 00 00 00 83 ec 08 53 55 56 57 8b f1 68 ?? ?? ?? ?? 89 74 24 18 e8 ?? ?? ?? ?? 68 ?? ?? ?? ?? 68 ?? ?? ?? ?? 6a 03"
 CLUTCH_PATTERN :: "46 60 f3 0f 59 80 84 00 00 00 d9 5c 24 28 8b 54 24 28 f3 0f 59 05 ?? ?? ?? ?? 52 8b 54 24 1c 51 f3 0f 11 04 24 8d 4c 24"
 STARTER_PATTERN :: "8c 00 00 00 f3 0f 59 c8 f3 0f 59 4c 24 04 f3 0f 59 05 ?? ?? ?? ?? f3 0f 5c d1 f3 0f 11 44 24 04 d9 44 24 04 f3 0f 11 90"
+WHEEL_DEF_PATTERN :: "6a ff 68 ?? ?? ?? ?? 64 a1 00 00 00 00 50 64 89 25 00 00 00 00 51 8b 44 24 14 53 55 56 57 8b f1 50 89 74 24 14 e8 ?? ?? ?? ?? 8d 8e f0 01 00 00 c7 44 24 1c 00 00 00 00 c7 06 ?? ?? ?? ?? e8 ?? ?? ?? ?? 8d 8e 00 02 00 00 c6 44 24 1c 01 e8 ?? ?? ?? ?? 8d 8e 10 02 00 00 c6 44 24 1c 02 e8 ?? ?? ?? ?? 8d 8e 20 02 00 00 c6 44 24 1c 03 e8 ?? ?? ?? ?? 8d 8e 30 02 00 00 c6 44 24 1c 04 e8 ?? ?? ?? ?? 8d 8e 40 02 00 00 c6 44 24 1c 05 e8 ?? ?? ?? ?? 8d 8e 50 02 00 00 c6 44 24 1c 06 e8 ?? ?? ?? ?? 8d 8e 70 02 00 00"
 DISC_RESET_PATTERN :: "02 00 8b ce 89 5f 0c e8 ?? ?? ?? ?? bb 00 65 cd 1d 8b cf 89 5e 0c e8 ?? ?? ?? ?? d9 44 24 20 89 5f 0c"
 
 // The car's values that are the same for every car and live only in the exe.
@@ -18,8 +19,15 @@ extract_car_constants :: proc(run: ^exe.Run, car: ^sim.Car, reader: ^Field_Reade
 	if spring := run_found_constructor(run, reader, SPRING_DEF_PATTERN, 0x100); spring != nil {
 		for &wheel in car.wheels do wheel.spring_damper.droop_stiffness = block_f32(spring, 0xa8)
 	}
-	// no constructor stores the bend's camber; the original read the def as allocated, taken here as none
-	for &wheel in car.wheels do wheel.suspension.bent_camber = 0
+	if wheel_def := run_found_constructor(run, reader, WHEEL_DEF_PATTERN, 0x980); wheel_def != nil {
+		for &wheel in car.wheels {
+			wheel.suspension.bent_camber = block_f32(wheel_def, 0x950)
+			wheel.suspension.top_mount_load = {block_f32(wheel_def, 0x930), block_f32(wheel_def, 0x940)}
+			wheel.suspension.bend_load = {block_f32(wheel_def, 0x960), block_f32(wheel_def, 0x970)}
+		}
+	}
+	// in the original's code, not a def
+	for &wheel in car.wheels do wheel.suspension.rod_load = {28000, 60000}
 	if hinge := run_found_constructor(run, reader, HINGE_DEF_PATTERN, 0x500); hinge != nil {
 		for &part in car.hinges do part.restitution = block_f32(hinge, 0x4ac)
 	}

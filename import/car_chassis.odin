@@ -63,6 +63,9 @@ import_chassis :: proc(car: ^sim.Car, files: Car_Files, reader: ^Field_Reader) {
 		from_exe := wheel
 		wheel = import_wheel(reader, files, corner, centre)
 		wheel.suspension.bent_camber = from_exe.suspension.bent_camber
+		wheel.suspension.top_mount_load = from_exe.suspension.top_mount_load
+		wheel.suspension.rod_load = from_exe.suspension.rod_load
+		wheel.suspension.bend_load = from_exe.suspension.bend_load
 		wheel.spring_damper.droop_stiffness = from_exe.spring_damper.droop_stiffness
 	}
 	for &hinge, part in car.hinges {
@@ -99,7 +102,7 @@ import_wheel :: proc(reader: ^Field_Reader, files: Car_Files, corner: sim.Corner
 		rod_side            = def_number(reader, files, name, "SteeringSign"),
 		steered             = def_number(reader, files, name, "IsSteered") != 0,
 		inverse_mass        = def_number(reader, files, name, "InverseMass"),
-		// bent_camber: only in the exe
+		// bent_camber and the damage loads: only in the exe
 	}
 	spring_damper := sim.Spring_Damper {
 		spring_length         = setup_number(reader, files, springs, "SpringLength"),

@@ -127,6 +127,9 @@ exe_car_and_tyre_constants :: proc(test: ^testing.T) {
 	for problem in reader.problems do testing.expectf(test, false, "%s", problem)
 
 	testing.expect_value(test, car.wheels[.Rear_Right].spring_damper.droop_stiffness, 600000)
+	testing.expect_value(test, car.wheels[.Front_Left].suspension.bent_camber, 0.349)
+	testing.expect_value(test, car.wheels[.Front_Left].suspension.top_mount_load, sim.Damage_Load{32000, 70000})
+	testing.expect_value(test, car.wheels[.Rear_Right].suspension.bend_load, sim.Damage_Load{8000, 60000})
 	testing.expect_value(test, car.hinges[.Bonnet].restitution, 0.05)
 	testing.expect_value(test, car.drivetrain.wheel_inertia, 1)
 	testing.expect_value(test, car.drivetrain.clutch, 900)
