@@ -104,6 +104,9 @@ level_loads_the_asked_surfaces_and_route :: proc(test: ^testing.T) {
 	if len(level.props) == 1 do testing.expect_value(test, level.props[0].rest.position, [3]f32{30, 0, 0})
 	top, on_post := sim.ground_hit(level, {20.5, 0.5, 5}, {0, 0, -1}, 10)
 	testing.expect(test, on_post && abs(top.distance - 3) < 1e-4)
+	// a respawn looks for the stage's own ground only, never a post's top
+	testing.expect_value(test, sim.road_under(level, {20.5, 0.5, 1}), nil)
+	testing.expect(test, sim.road_under(level, {-1, 1, 1}) != nil)
 	_, on_cone := sim.ground_hit(level, {30.5, 0.5, 5}, {0, 0, -1}, 4.5)
 	testing.expect(test, !on_cone)
 	side, into_post := sim.ground_cast(level, {19, 0.5, 1}, {21, 0.5, 1})

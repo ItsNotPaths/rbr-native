@@ -72,6 +72,7 @@ Level_Parts :: struct {
 // of their rest places; soft volumes are filed by what they cover seen from above. name: the level's, for its problems.
 assemble_level :: proc(parts: Level_Parts, bodies: dataset.Prop_Body_Table, table: dataset.Material_Table, name: string, allocator := context.allocator) -> (level: sim.Level, error: Load_Error) {
 	props, prop_collision, route := parts.ground, parts.prop_collision, parts.route
+	level.stage_ground = len(props.triangles)
 	if prop_problem := add_fixed_props(&props, prop_collision, bodies, table); prop_problem != "" do return level, problem("%s: %s", name, prop_problem, allocator = allocator)
 	moving := Moving_Props{make([dynamic]sim.Prop_Shape, allocator), make([dynamic]sim.Prop_Body, allocator), make([dynamic]sim.Level_Prop, allocator)}
 	if prop_problem := add_moving_props(&moving, &props.materials, prop_collision, bodies, table, allocator); prop_problem != "" do return level, problem("%s: %s", name, prop_problem, allocator = allocator)
