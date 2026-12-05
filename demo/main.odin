@@ -131,7 +131,7 @@ main :: proc() {
 			draw_props(world, body.position)
 			draw_soft_volumes(world.level, body.position)
 		} else {
-			draw_stage_models(&models, &drawing, camera, prop_moves(world))
+			draw_stage_models(&models, &drawing, camera, prop_moves(world), lost_props(world))
 		}
 		if show_collision || !has_car_model {
 			draw_car(car, world.tyre, state^)

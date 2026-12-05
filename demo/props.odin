@@ -11,6 +11,7 @@ PROP_DRAW_DISTANCE :: 150 // m from the car the collision view draws props
 prop_moves :: proc(world: ^sim.Sim) -> map[u32]rl.Matrix {
 	moves := make(map[u32]rl.Matrix, context.temp_allocator)
 	for prop, index in world.level.props {
+		if sim.prop_lost(world.world, index) do continue
 		pose := sim.prop_pose(world.world, index)
 		if pose == prop.rest do continue
 		now := sim_to_screen(pose_matrix(pose))
@@ -24,6 +25,7 @@ prop_moves :: proc(world: ^sim.Sim) -> map[u32]rl.Matrix {
 draw_props :: proc(world: ^sim.Sim, near: [3]f32) {
 	awake := awake_props(world)
 	for prop, index in world.level.props {
+		if sim.prop_lost(world.world, index) do continue
 		pose := sim.prop_pose(world.world, index)
 		if linalg.distance(pose.position, near) > PROP_DRAW_DISTANCE do continue
 		colour := awake[index] ? rl.ORANGE : rl.GRAY
@@ -36,6 +38,13 @@ draw_props :: proc(world: ^sim.Sim, near: [3]f32) {
 			}
 		}
 	}
+}
+
+// By render handle, the props that fell off the stage: not drawn.
+lost_props :: proc(world: ^sim.Sim) -> map[u32]bool {
+	lost := make(map[u32]bool, context.temp_allocator)
+	for prop, index in world.level.props do if sim.prop_lost(world.world, index) do lost[prop.handle] = true
+	return lost
 }
 
 // Per prop, whether it is awake in a slot.

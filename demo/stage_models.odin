@@ -136,8 +136,8 @@ load_stage_models :: proc(stage_folder: string, drawing: Drawing) -> (models: St
 }
 
 // Ground by distance, then props, foliage and last the water and other blended items.
-// moves: by handle, how far each prop the sim moved is from where the stage put it
-draw_stage_models :: proc(models: ^Stage_Models, drawing: ^Drawing, camera: rl.Camera3D, moves: map[u32]rl.Matrix) {
+// moves: by handle, how far each prop the sim moved is from where the stage put it; lost: by handle, the props gone
+draw_stage_models :: proc(models: ^Stage_Models, drawing: ^Drawing, camera: rl.Camera3D, moves: map[u32]rl.Matrix, lost: map[u32]bool) {
 	set_brightness(drawing, models.brightness)
 	for block in models.blocks {
 		distance := linalg.distance(camera.position, block.lod_centre)
@@ -147,6 +147,7 @@ draw_stage_models :: proc(models: ^Stage_Models, drawing: ^Drawing, camera: rl.C
 	}
 	draw_items(drawing, models.world, rl.Matrix(1), false)
 	for prop in models.props {
+		if lost[prop.handle] do continue
 		move, moved := moves[prop.handle]
 		draw_items(drawing, prop.items, moved ? move * prop.transform : prop.transform, false)
 	}
