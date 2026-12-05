@@ -24,6 +24,9 @@ import_drivetrain :: proc(drivetrain: ^sim.Drivetrain, files: Car_Files, reader:
 	drivetrain.final_ratio = picked_ratio(reader, files, "FinalDriveId") / picked_ratio(reader, files, "DropGearId")
 	drivetrain.input_inertia = def_number(reader, files, "CAR_ROOT", "Drive", "GearBoxInertiaIn")
 	drivetrain.output_inertia = def_number(reader, files, "CAR_ROOT", "Drive", "GearBoxInertiaOut")
+	// tune: RBR had no differential carriers or side gears; the parts graph turns them
+	drivetrain.carrier_inertia = 0.05
+	drivetrain.side_gear_inertia = 0.01
 	// every gear in the list holds the same; the first forward gear's stands for the box
 	first := gear_list_name(reader, files, "GearId2")
 	drivetrain.gear_torque_least = options_number(reader, files, "DriveOptions", fmt.tprintf("%sTorqueMin", first))
