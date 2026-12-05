@@ -38,7 +38,7 @@ loader_reads_back_what_the_importer_wrote :: proc(test: ^testing.T) {
 		// a zero cylinder would build a work table of NaN, which equals nothing
 		for &surface in cars do surface.engine.geometry = importer.FITTED_CYLINDER
 		hull, _ := importer.import_hull({cube_hull()}, {}, context.temp_allocator)
-		for &surface in cars do surface.hull = hull
+		for &surface in cars do give_hulls(&surface, hull)
 		path := write_car_files(folder, car, cars, 2)
 		loaded, error := loader.load_car(path, context.temp_allocator)
 		testing.expectf(test, error.problem == "", "%s", error.problem)
@@ -47,9 +47,23 @@ loader_reads_back_what_the_importer_wrote :: proc(test: ^testing.T) {
 		testing.expectf(test, hulls_equal(loaded.hull, expected.hull), "%s tarmac's hull does not read back as written", car)
 		// field by field: reflect.equal follows neither a maybe's slices nor, on the whole car, every field
 		for field in reflect.struct_fields_zipped(sim.Car) {
-			if field.name == "hull" do continue
+			if field.name == "hull" || field.name == "hinges" || field.name == "mounts" do continue
 			left, right := any{rawptr(uintptr(&loaded) + field.offset), field.type.id}, any{rawptr(uintptr(&expected) + field.offset), field.type.id}
 			testing.expectf(test, reflect.equal(left, right, including_indirect_array_recursion = true), "%s tarmac's %s does not read back as written", car, field.name)
+		}
+		for &hinge, part in loaded.hinges {
+			written := expected.hinges[part]
+			testing.expectf(test, hulls_equal(hinge.hull, written.hull), "%s tarmac's %v hull does not read back as written", car, part)
+			for field in reflect.struct_fields_zipped(sim.Hinge) {
+				if field.name == "hull" do continue
+				left, right := any{rawptr(uintptr(&hinge) + field.offset), field.type.id}, any{rawptr(uintptr(&written) + field.offset), field.type.id}
+				testing.expectf(test, reflect.equal(left, right, including_indirect_array_recursion = true), "%s tarmac's %v %s does not read back as written", car, part, field.name)
+			}
+		}
+		for &mount, part in loaded.mounts {
+			written := expected.mounts[part]
+			testing.expectf(test, hulls_equal(mount.hull, written.hull), "%s tarmac's %v hull does not read back as written", car, part)
+			testing.expectf(test, mount.point == written.point && mount.mass == written.mass, "%s tarmac's %v does not read back as written", car, part)
 		}
 	}
 
@@ -72,7 +86,7 @@ loader_names_what_will_not_read :: proc(test: ^testing.T) {
 	defer os.remove_all(folder)
 	cars := import_surfaces(test, archive, "c_xsara")
 	hull, _ := importer.import_hull({cube_hull()}, {}, context.temp_allocator)
-	for &surface in cars do surface.hull = hull
+	for &surface in cars do give_hulls(&surface, hull)
 	path := write_car_files(folder, "c_xsara", cars, 0)
 	good, _ := os.read_entire_file_from_path(path, context.temp_allocator)
 	shared_path := fmt.tprintf("%s/cars/c_xsara/car.forms", folder)
@@ -99,4 +113,12 @@ loader_names_what_will_not_read :: proc(test: ^testing.T) {
 		_, error := loader.load_car(path, context.temp_allocator)
 		testing.expectf(test, strings.contains(error.problem, item.expected), "%q gave %q", item.to, error.problem)
 	}
+}
+
+// the body and every part one hull, as the game's model would give them
+@(private = "file")
+give_hulls :: proc(car: ^sim.Car, hull: sim.Hull) {
+	car.hull = hull
+	for &hinge in car.hinges do hinge.hull = hull
+	for &mount in car.mounts do mount.hull = hull
 }

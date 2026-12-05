@@ -89,6 +89,7 @@ export_car_physics :: proc(game_directory, output_directory: string) -> Export_E
 			hull, hull_problem := import_hull(nodes, result.centre_of_gravity, context.temp_allocator)
 			if hull_problem != "" do append(&reader.problems, fmt.tprintf("%s: %s", reader.car, hull_problem))
 			result.hull = hull
+			import_part_hulls(result, nodes, &reader)
 		}
 	}
 	for problem in reader.problems do fmt.eprintln(problem)

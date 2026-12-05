@@ -73,7 +73,10 @@ import_chassis :: proc(car: ^sim.Car, files: Car_Files, reader: ^Field_Reader) {
 		hinge = import_hinge(reader, files, HINGED_NAMES[part], centre)
 		hinge.restitution = restitution
 	}
-	for &mount, part in car.mounts do mount = def_vector(reader, files, MOUNTED_NAMES[part], "vecBasePoint_PRF") - centre
+	for &mount, part in car.mounts {
+		mount.point = def_vector(reader, files, MOUNTED_NAMES[part], "vecBasePoint_PRF") - centre
+		mount.mass = 1 / def_number(reader, files, MOUNTED_NAMES[part], "InverseMass")
+	}
 }
 
 @(private = "file")
