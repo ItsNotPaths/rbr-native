@@ -1,9 +1,12 @@
 // Scripted drives, recorded and compared after a change to the step.
 // usage: behave record|compare <assets folder> [stage]   (stage defaults to DEFAULT_STAGE; none if it is absent)
+// Every car on flat ground and the stage car on the stage, once with each of the seven tyres on its surface.
 package behave
 
 import "core:fmt"
 import "core:os"
+import "core:strings"
+import sim "../vendor/gravlparty/sim/rbr"
 
 DEFAULT_STAGE :: "track-10_o"
 STAGE_CAR :: "c_xsara"
@@ -21,11 +24,14 @@ main :: proc() {
 		os.exit(1)
 	}
 	setups := make([dynamic]Run_Setup)
-	for car in cars do append(&setups, Run_Setup{fmt.aprintf("%s-flat", car), car, nil})
 	stage := len(os.args) > 3 ? os.args[3] : DEFAULT_STAGE
-	if os.exists(fmt.tprintf("%s/stages/%s", assets, stage)) {
-		append(&setups, Run_Setup{fmt.aprintf("%s-%s", STAGE_CAR, stage), STAGE_CAR, stage})
-	} else {
+	has_stage := os.exists(fmt.tprintf("%s/stages/%s", assets, stage))
+	for tyre in sim.Tyre_Type {
+		surface := strings.to_lower(fmt.tprint(tyre))
+		for car in cars do append(&setups, Run_Setup{fmt.aprintf("%s-%s-flat", car, surface), car, tyre, nil})
+		if has_stage do append(&setups, Run_Setup{fmt.aprintf("%s-%s-%s", STAGE_CAR, surface, stage), STAGE_CAR, tyre, stage})
+	}
+	if !has_stage {
 		fmt.eprintfln("no stage %s under the assets: no stage run", stage)
 	}
 
