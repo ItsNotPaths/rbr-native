@@ -1,0 +1,5 @@
+[tools]
+odin = "dev-2026-10"
+zig = "0.17.1"
+cmake = "latest"
+ninja = "latest"

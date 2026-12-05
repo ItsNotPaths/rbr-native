@@ -1,0 +1,10 @@
+# pinned deps, filled by download-deps.sh and copy-gravlparty.sh
+vendor/
+
+# local builds and recorded drives
+build/
+
+# the game and the ledger, linked from the private RE workspace (rb-rowser); the plan stays local
+game
+ledger
+ws.md
