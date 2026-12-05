@@ -159,7 +159,10 @@ exe_damage_table :: proc(test: ^testing.T) {
 
 	total := 0
 	for zone in table do total += zone.entry_count
-	testing.expect_value(test, total, 59) // 69 in the original, less the wheel drive, unused lamp set and flags
+	testing.expect_value(test, total, 63) // 69 in the original, less the unused lamp set and flags
+	half_shafts: bit_set[sim.Corner]
+	for &zone in table do for entry in zone.entries[:zone.entry_count] do if entry.effect == .Half_Shaft do half_shafts += {entry.target.(sim.Corner)}
+	testing.expect_value(test, half_shafts, bit_set[sim.Corner]{.Front_Left, .Front_Right, .Rear_Left, .Rear_Right})
 
 	eight := table[8]
 	testing.expect_value(test, eight.entry_count, 3)

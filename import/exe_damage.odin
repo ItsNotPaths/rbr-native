@@ -93,6 +93,9 @@ damage_entry :: proc(reader: ^Field_Reader, code: int, threshold, gain: f32, ind
 	case 10:
 		if index >= len(sim.Corner) do return entry, bad_index(reader, code, index)
 		entry.effect, entry.target = .Corner_Side, sim.Corner(index)
+	case 17:
+		if index >= len(sim.Corner) do return entry, bad_index(reader, code, index)
+		entry.effect, entry.target = .Half_Shaft, sim.Corner(index)
 	case 7, 8:
 		if index >= len(sim.Hinged_Part) do return entry, bad_index(reader, code, index)
 		part := sim.Hinged_Part(index)

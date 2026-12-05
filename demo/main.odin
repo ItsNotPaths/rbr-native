@@ -141,7 +141,7 @@ main :: proc() {
 		if show_brake_walls do draw_brake_walls(brake_walls, ground_material)
 		rl.EndMode3D()
 		speed := linalg.dot(body.velocity, forward) * 3.6
-		rpm := state.drivetrain.engine_speed * 30 / math.PI
+		rpm := state.drivetrain.speeds[.Engine] * 30 / math.PI
 		draw_columns({fmt.ctprintf("%.0f km/h", speed), fmt.ctprintf("%.0f rpm", rpm), fmt.ctprintf("%v", gear_text(state.drivetrain.gear))}, {170, 170, 70}, 20, 20, 30)
 		if on_stage {
 			along := sim.route_distance(world.level.route_spline, state.progress) - world.level.lines.start
