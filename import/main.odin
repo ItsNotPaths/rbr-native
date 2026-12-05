@@ -117,7 +117,6 @@ export_car_physics :: proc(game_directory, output_directory: string) -> Export_E
 CAR_NOTES :: [?]struct {
 	car, path, text: string,
 }{
-	{"mg_zr", "drivetrain.layout", "front-wheel drive, which the sim's drivetrain solve does not hold yet"},
 	{"mg_zr", "drivetrain.differentials.front", "locked: the original's front-driven solve never let these plates slip by their torque"},
 }
 

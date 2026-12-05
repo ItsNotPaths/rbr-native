@@ -13,7 +13,7 @@ DIFFERENTIAL_NAMES := [sim.Differential_Position]string {
 // The setup names each gear by its place in the setup menu's gear list; a ratio is gear teeth over pinion teeth.
 import_drivetrain :: proc(drivetrain: ^sim.Drivetrain, files: Car_Files, reader: ^Field_Reader) {
 	front_driven := def_has(files, "CAR_ROOT", "Drive", "DriveType") && def_number(reader, files, "CAR_ROOT", "Drive", "DriveType") == 3
-	drivetrain.layout = front_driven ? .Front_Wheels : .All_Wheels
+	drivetrain.driven = {.Front = true, .Rear = !front_driven}
 	drivetrain.reverse = picked_ratio(reader, files, "GearId0")
 	drivetrain.forward_gears = int(def_number(reader, files, "CAR_ROOT", "Drive", "NumberOfGears")) - 2 // reverse and neutral count in it
 	if drivetrain.forward_gears < 1 || drivetrain.forward_gears > sim.MAX_FORWARD_GEARS {

@@ -105,7 +105,8 @@ loader_names_what_will_not_read :: proc(test: ^testing.T) {
 		{":wishbone-length 0.33", ":wishbone-length many", "wheels.front-left.suspension.wishbone-length"},
 		{":wishbone-length 0.33", "", "wheels.front-left.suspension: no wishbone-length"},
 		{"(suspension", "(springs", "wheels.front-left.suspension: suspension wanted"},
-		{":layout all-wheels", ":layout six-wheels", "drivetrain.layout"},
+		{":front true", ":front maybe", "drivetrain.driven.front"},
+		{":front true\n      :rear true", ":front false\n      :rear false", "drivetrain.driven: no axle driven"},
 	}
 	for item in cases {
 		text, _ := strings.replace(string(good), item.from, item.to, 1, context.temp_allocator)

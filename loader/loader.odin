@@ -33,6 +33,7 @@ load_car :: proc(path: string, allocator := context.allocator) -> (car: sim.Car,
 		pop(&reader.path)
 	}
 	car.engine.work = sim.build_work_table(car.engine.geometry) // built from the cylinder, not kept in the file
+	if !car.drivetrain.driven[.Front] && !car.drivetrain.driven[.Rear] do return car, {fmt.aprintf("%s: drivetrain.driven: no axle driven", path, allocator = allocator)}
 	if problem := hull_problem(car.hull); problem != "" do return car, {fmt.aprintf("%s: hull: %s", path, problem, allocator = allocator)}
 	for hinge, part in car.hinges {
 		if problem := hull_problem(hinge.hull); problem != "" do return car, {fmt.aprintf("%s: %v hull: %s", path, part, problem, allocator = allocator)}

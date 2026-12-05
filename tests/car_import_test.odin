@@ -138,7 +138,7 @@ car_import_powertrain :: proc(test: ^testing.T) {
 	testing.expect_value(test, import_car(test, archive, "p_206", "gravel").drivetrain.forward_gears, 5)
 
 	zr := import_car(test, archive, "mg_zr", "tarmac")
-	testing.expect_value(test, zr.drivetrain.layout, sim.Drive_Layout.Front_Wheels)
+	testing.expect(test, zr.drivetrain.driven == {.Front = true, .Rear = false}, "the ZR drives its front wheels alone")
 	_, locked := zr.drivetrain.differentials[.Front].(sim.Locked_Differential)
 	testing.expect(test, locked)
 	testing.expect_value(test, zr.drivetrain.brakes[.Rear_Right].handbrake_pressure, 25e6) // its tarmac file's
