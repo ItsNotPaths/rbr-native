@@ -1,0 +1,76 @@
+package demo
+
+import "core:math/linalg"
+import rl "vendor:raylib"
+import sim "../vendor/gravlparty/sim/rbr"
+import "../vendor/gravlparty/sim/rbr/gravlparty"
+
+PROP_DRAW_DISTANCE :: 150 // m from the car the collision view draws props
+
+// By render handle, each moved prop's move from its rest pose to now, in the screen's frame.
+prop_moves :: proc(world: ^sim.Sim) -> map[u32]rl.Matrix {
+	moves := make(map[u32]rl.Matrix, context.temp_allocator)
+	for prop, index in world.level.props {
+		pose := sim.prop_pose(world.world, index)
+		if pose == prop.rest do continue
+		now := sim_to_screen(pose_matrix(pose))
+		rest := sim_to_screen(pose_matrix(prop.rest))
+		moves[prop.handle] = rl.Matrix(now * linalg.inverse(rest))
+	}
+	return moves
+}
+
+// The props near the car as their hulls' edges: grey asleep, orange awake.
+draw_props :: proc(world: ^sim.Sim, near: [3]f32) {
+	awake := awake_props(world)
+	for prop, index in world.level.props {
+		pose := sim.prop_pose(world.world, index)
+		if linalg.distance(pose.position, near) > PROP_DRAW_DISTANCE do continue
+		colour := awake[index] ? rl.ORANGE : rl.GRAY
+		hull := world.level.prop_shapes[prop.shape].hull
+		for triangle in hull.triangles {
+			for side in 0 ..< 3 {
+				from := sim.place(pose, prop.scale * hull.points[triangle[side]])
+				to := sim.place(pose, prop.scale * hull.points[triangle[(side + 1) % 3]])
+				rl.DrawLine3D(screen(from), screen(to), colour)
+			}
+		}
+	}
+}
+
+// Per prop, whether it is awake in a slot.
+@(private = "file")
+awake_props :: proc(world: ^sim.Sim) -> []bool {
+	awake := make([]bool, len(world.level.props), context.temp_allocator)
+	for slot in sim.CAR_SLOT + 1 ..< sim.WORLD_SLOTS {
+		prop: u32
+		if gravlparty.world_slot_prop(world.world.world, u32(slot), &prop) do awake[prop] = true
+	}
+	return awake
+}
+
+// The soft volumes near the car: snow walls and bushes sky blue, spectator areas red.
+draw_soft_volumes :: proc(level: sim.Level, near: [3]f32) {
+	for volume in level.soft_volumes {
+		colour := volume.spectators ? rl.RED : rl.SKYBLUE
+		switch shape in volume.shape {
+		case sim.Soft_Box:
+			if linalg.distance(shape.centre, near) > PROP_DRAW_DISTANCE do continue
+			corners: [8][3]f32
+			for &corner, index in corners {
+				corner = shape.centre
+				for axis, along in shape.axes do corner += (index & (1 << uint(along)) != 0 ? 1 : -1) * shape.half_sizes[along] * axis
+			}
+			// corners one bit apart share an edge
+			for from in 0 ..< 8 do for bit in 0 ..< 3 do if from & (1 << uint(bit)) == 0 do rl.DrawLine3D(screen(corners[from]), screen(corners[from | 1 << uint(bit)]), colour)
+		case sim.Soft_Sphere:
+			if linalg.distance(shape.centre, near) > PROP_DRAW_DISTANCE do continue
+			rl.DrawSphereWires(screen(shape.centre), shape.radius, 6, 8, colour)
+		}
+	}
+}
+
+@(private = "file")
+pose_matrix :: proc(pose: sim.Body_Pose) -> matrix[4, 4]f32 {
+	return linalg.matrix4_translate(pose.position) * linalg.matrix4_from_quaternion(pose.orientation)
+}
