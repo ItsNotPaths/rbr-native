@@ -49,6 +49,8 @@ import_tyre :: proc(reader: ^Field_Reader, root: Lsp_List, name: string) -> (tyr
 	tyre.pressure_ratio = number(reader, layers, name, "PressureRatio")
 	tyre.full_deflection = number(reader, layers, name, "SideWallHeight")
 	tyre.hub_offset = number(reader, layers, name, "HubOffset")
+	// the original stopped every hub at 0.2 m, the gravel rims' radius, on the tarmac tyres' 0.24 m rims too
+	tyre.rim_floor = 0.2
 	// rolling_radius and the three heat masses: only in the exe
 	return
 }
