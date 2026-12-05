@@ -1,7 +1,7 @@
 package tests
 
 import "core:testing"
-import unicorn "../import/unicorn"
+import unicorn "../exe/unicorn"
 
 // 32 bit code with SSE runs: 1.5 * 2.0 stored back, and a plain integer add.
 @(test)

@@ -2,6 +2,7 @@
 package main
 
 import "core:fmt"
+import "../exe"
 import "core:os"
 import "core:path/filepath"
 import "core:strings"
@@ -47,11 +48,11 @@ main :: proc() {
 // (hole car-physics-import :tags physics :sev unchecked :needs (rbz-reader lsp-reader)) physics.rbz and the exe to cars/<car>/car.forms, the values shared by every surface, and <surface>.forms, its own values then (from "car.forms" :car); tyres.forms, the seven tyre types. Keys are the sim's field names in kebab case, SI units; the exe's values first, the files over them, as the game took them.
 export_car_physics :: proc(game_directory, output_directory: string) -> Export_Error {
 	archive, archive_error := read_rbz(path_join(game_directory, "physics.rbz"), context.temp_allocator)
-	exe, exe_error := os.read_entire_file_from_path(path_join(game_directory, "RichardBurnsRally_SSE.exe"), context.temp_allocator)
+	exe_image, exe_error := os.read_entire_file_from_path(path_join(game_directory, "RichardBurnsRally_SSE.exe"), context.temp_allocator)
 	if archive_error != .None || exe_error != nil do return .Bad_Input
-	run, load_error := load_exe(exe, context.temp_allocator)
+	run, load_error := exe.load(exe_image, context.temp_allocator)
 	if load_error != .None do return .Bad_Input
-	defer close_exe(run)
+	defer exe.close(run)
 
 	reader := Field_Reader{"exe", make([dynamic]string, context.temp_allocator)}
 	template := new(sim.Car, context.temp_allocator)

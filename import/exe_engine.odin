@@ -1,6 +1,7 @@
 package main
 
 import "core:encoding/endian"
+import "../exe"
 import "core:math"
 import sim "../vendor/gravlparty/sim/rbr"
 
@@ -30,7 +31,7 @@ BACKWARD_FRICTION_PATTERN :: "58 c2 0f 28 d0 0f 2f 8a 84 01 00 00 76 0a f3 0f 59
 
 // The engine every car shares, as the exe builds it. A car's own file then sets its volumetric efficiency,
 // turbo or none, and rev limit; its inertia is the car's drive's.
-extract_engine :: proc(run: ^Exe_Run, engine: ^sim.Engine, reader: ^Field_Reader) {
+extract_engine :: proc(run: ^exe.Run, engine: ^sim.Engine, reader: ^Field_Reader) {
 	def := run_found_constructor(run, reader, ENGINE_DEF_PATTERN, ENGINE_DEF_SIZE)
 	state := run_found_constructor(run, reader, ENGINE_STATE_PATTERN, ENGINE_STATE_SIZE)
 	if def == nil || state == nil do return
@@ -105,12 +106,12 @@ extract_engine :: proc(run: ^Exe_Run, engine: ^sim.Engine, reader: ^Field_Reader
 // A turbo map as the constructor built it on the heap: a count and a pointer, each line a speed, a point count
 // and a pointer to its points (ratio, flow, efficiency).
 @(private = "file")
-turbo_lines :: proc(run: ^Exe_Run, reader: ^Field_Reader, def: []u8, at: int, lines: []sim.Turbo_Line) {
+turbo_lines :: proc(run: ^exe.Run, reader: ^Field_Reader, def: []u8, at: int, lines: []sim.Turbo_Line) {
 	if block_u32(def, at) != u32(len(lines)) {
 		report(reader, "a turbo map of %d lines, not %d", block_u32(def, at), len(lines))
 		return
 	}
-	table, error := read_memory(run, block_u32(def, at + 4), u32(12 * len(lines)), context.temp_allocator)
+	table, error := exe.read_memory(run, block_u32(def, at + 4), u32(12 * len(lines)), context.temp_allocator)
 	if error != .None {
 		report(reader, "the turbo map: %v", error)
 		return
@@ -121,7 +122,7 @@ turbo_lines :: proc(run: ^Exe_Run, reader: ^Field_Reader, def: []u8, at: int, li
 			report(reader, "a turbo line of %d points", block_u32(table, 12 * index + 4))
 			return
 		}
-		points, points_error := read_memory(run, block_u32(table, 12 * index + 8), 12 * sim.TURBO_POINTS, context.temp_allocator)
+		points, points_error := exe.read_memory(run, block_u32(table, 12 * index + 8), 12 * sim.TURBO_POINTS, context.temp_allocator)
 		if points_error != .None {
 			report(reader, "a turbo line: %v", points_error)
 			return
@@ -133,8 +134,8 @@ turbo_lines :: proc(run: ^Exe_Run, reader: ^Field_Reader, def: []u8, at: int, li
 }
 
 // The one place a pattern matches, or a problem.
-found_once :: proc(run: ^Exe_Run, reader: ^Field_Reader, pattern: string) -> (u32, bool) {
-	found := find_pattern(run, pattern, context.temp_allocator)
+found_once :: proc(run: ^exe.Run, reader: ^Field_Reader, pattern: string) -> (u32, bool) {
+	found := exe.find_pattern(run, pattern, context.temp_allocator)
 	if len(found) != 1 {
 		report(reader, "a pattern matches %d times: %.40s", len(found), pattern)
 		return 0, false
@@ -143,18 +144,18 @@ found_once :: proc(run: ^Exe_Run, reader: ^Field_Reader, pattern: string) -> (u3
 }
 
 // The f32 the code operand at that offset into the matched code points at.
-found_f32 :: proc(run: ^Exe_Run, reader: ^Field_Reader, pattern: string, offset: u32) -> f32 {
+found_f32 :: proc(run: ^exe.Run, reader: ^Field_Reader, pattern: string, offset: u32) -> f32 {
 	address, found := found_once(run, reader, pattern)
 	if !found do return 0
-	value, error := pool_f32(run, address + offset)
+	value, error := exe.pool_f32(run, address + offset)
 	if error != .None do report(reader, "an operand: %v", error)
 	return value
 }
 
-run_found_constructor :: proc(run: ^Exe_Run, reader: ^Field_Reader, pattern: string, size: u32) -> []u8 {
+run_found_constructor :: proc(run: ^exe.Run, reader: ^Field_Reader, pattern: string, size: u32) -> []u8 {
 	address, found := found_once(run, reader, pattern)
 	if !found do return nil
-	block, error := run_constructor(run, address, size)
+	block, error := exe.run_constructor(run, address, size)
 	if error != .None {
 		report(reader, "a constructor: %v %s at %x reaching %x", error, run.failed_import, run.stopped_at, run.unreached)
 		return nil

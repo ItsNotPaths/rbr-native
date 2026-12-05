@@ -1,6 +1,7 @@
 package tests
 
 import "core:math"
+import "../exe"
 import "core:math/linalg"
 import "core:testing"
 import importer "../import"
@@ -21,7 +22,7 @@ built_xsara :: proc(test: ^testing.T) -> (car: ^sim.Car, tyre: sim.Tyre, built: 
 	archive := game_archive()
 	run := game_exe()
 	if archive == nil || run == nil do return
-	defer importer.close_exe(run)
+	defer exe.close(run)
 	reader := importer.Field_Reader{"xsara", make([dynamic]string, context.temp_allocator)}
 	car = new(sim.Car, context.temp_allocator)
 	importer.extract_engine(run, &car.engine, &reader)

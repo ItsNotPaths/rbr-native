@@ -1,28 +1,27 @@
-package main
+package exe
 
 import "base:runtime"
 import "core:encoding/endian"
 import "core:strings"
 import unicorn "unicorn"
 
-// (hole harness :tags (physics base) :sev missing-system) run one exe function on a set-up struct and compare it with our port; every unchecked unit waits on it
-// The player's exe mapped at its own base in Unicorn, so one of its constructors can run as it did in the game.
+// The player's exe mapped at its own base in Unicorn, so one of its functions can run as it did in the game.
 // Its imports go to stubs: the few C runtime calls the constructors make are answered here; any other stops the
 // run and names itself.
-Exe_Run :: struct {
+Run :: struct {
 	engine:         ^unicorn.Engine,
 	image:          []u8, // laid out as mapped, for pattern searches
 	base:           u32,
 	imports:        [dynamic]string, // stub i stands for imports[i]
 	heap_next:      u32,
-	failure:        Exe_Error, // what a hook stopped the run for
+	failure:        Error, // what a hook stopped the run for
 	failed_import:  string,
 	stopped_at:     u32, // the instruction a failed run stopped on
 	unreached:      u32, // the unmapped address it reached for
 	allocator:      runtime.Allocator,
 }
 
-Exe_Error :: enum {
+Error :: enum {
 	None,
 	Not_Exe, // no PE32 i386 image
 	Too_Large,
@@ -34,9 +33,9 @@ Exe_Error :: enum {
 	Too_Long, // past the instruction cap
 }
 
-EXE_MOST_BYTES :: 64 << 20
-EXE_MOST_SECTIONS :: 96
-EXE_MOST_IMPORTS :: 4096
+MOST_BYTES :: 64 << 20
+MOST_SECTIONS :: 96
+MOST_IMPORTS :: 4096
 RUN_MOST_INSTRUCTIONS :: 20_000_000
 
 // the run's own regions, above any image this loads
@@ -49,10 +48,14 @@ STUB_SIZE :: 0x1_0000
 STOP_ADDRESS :: STUB_BASE + STUB_SIZE - 16
 THREAD_BASE :: 0x7f10_0000 // what fs points at
 GDT_BASE :: 0x7f20_0000
+F32_RETURN :: 0x7f30_0000 // where call_f32's function returns to: the x87 result stored to F32_RESULT
+F32_RESULT :: F32_RETURN + 0x100
+F32_STORED :: F32_RETURN + 6 // past the store
 PAGE :: 0x1000
+MOST_ARGUMENTS :: 64
 
-load_exe :: proc(data: []u8, allocator := context.allocator) -> (run: ^Exe_Run, error: Exe_Error) {
-	if len(data) > EXE_MOST_BYTES do return nil, .Too_Large
+load :: proc(data: []u8, allocator := context.allocator) -> (run: ^Run, error: Error) {
+	if len(data) > MOST_BYTES do return nil, .Too_Large
 	header := int(read32(data, 0x3c) or_return)
 	if (read16(data, 0) or_return) != 0x5a4d || (read32(data, header) or_return) != 0x4550 do return nil, .Not_Exe
 	coff := header + 4
@@ -61,14 +64,14 @@ load_exe :: proc(data: []u8, allocator := context.allocator) -> (run: ^Exe_Run, 
 	optional := coff + 20
 	optional_size := int(read16(data, coff + 16) or_return)
 	if (read16(data, optional) or_return) != 0x10b do return nil, .Not_Exe
-	if section_count > EXE_MOST_SECTIONS do return nil, .Too_Large
+	if section_count > MOST_SECTIONS do return nil, .Too_Large
 	base := read32(data, optional + 28) or_return
 	image_size := read32(data, optional + 56) or_return
 	headers_size := read32(data, optional + 60) or_return
-	if base % PAGE != 0 || image_size > EXE_MOST_BYTES || u64(base) + u64(image_size) > HEAP_BASE do return nil, .Bad_Layout
+	if base % PAGE != 0 || image_size > MOST_BYTES || u64(base) + u64(image_size) > HEAP_BASE do return nil, .Bad_Layout
 	if headers_size > image_size || int(headers_size) > len(data) do return nil, .Bad_Layout
 
-	run = new(Exe_Run, allocator)
+	run = new(Run, allocator)
 	run.allocator = allocator
 	run.base = base
 	run.imports = make([dynamic]string, allocator)
@@ -90,14 +93,14 @@ load_exe :: proc(data: []u8, allocator := context.allocator) -> (run: ^Exe_Run, 
 	return run, .None
 }
 
-close_exe :: proc(run: ^Exe_Run) {
+close :: proc(run: ^Run) {
 	if run.engine != nil do unicorn.close(run.engine)
 	run.engine = nil
 }
 
 // Each import's address slot points at its own stub, which the code hook answers.
 @(private = "file")
-stub_imports :: proc(run: ^Exe_Run, directory: int) -> Exe_Error {
+stub_imports :: proc(run: ^Run, directory: int) -> Error {
 	table := read32(run.image, directory) or_return
 	for descriptor := int(table); ; descriptor += 20 {
 		names := int(read32(run.image, descriptor) or_return)
@@ -108,7 +111,7 @@ stub_imports :: proc(run: ^Exe_Run, directory: int) -> Exe_Error {
 		for slot := 0; ; slot += 4 {
 			entry := read32(run.image, names + slot) or_return
 			if entry == 0 do break
-			if len(run.imports) == EXE_MOST_IMPORTS do return .Too_Large
+			if len(run.imports) == MOST_IMPORTS do return .Too_Large
 			name := entry & 0x8000_0000 != 0 ? "(ordinal)" : text_at(run.image, int(entry) + 2) or_return
 			append(&run.imports, name)
 			write32(run.image, slots + slot, STUB_BASE + 16 * u32(len(run.imports) - 1)) or_return
@@ -118,11 +121,11 @@ stub_imports :: proc(run: ^Exe_Run, directory: int) -> Exe_Error {
 }
 
 @(private = "file")
-start_engine :: proc(run: ^Exe_Run) -> Exe_Error {
+start_engine :: proc(run: ^Run) -> Error {
 	if unicorn.open(unicorn.ARCH_X86, unicorn.MODE_32, &run.engine) != unicorn.OK do return .Engine_Failed
 	regions := [?]struct {
 		base, size: u64,
-	}{{u64(run.base), u64(len(run.image))}, {0, u64(run.base)}, {HEAP_BASE, HEAP_SIZE}, {STACK_BASE, STACK_SIZE}, {STUB_BASE, STUB_SIZE}, {THREAD_BASE, PAGE}, {GDT_BASE, PAGE}}
+	}{{u64(run.base), u64(len(run.image))}, {0, u64(run.base)}, {HEAP_BASE, HEAP_SIZE}, {STACK_BASE, STACK_SIZE}, {STUB_BASE, STUB_SIZE}, {THREAD_BASE, PAGE}, {GDT_BASE, PAGE}, {F32_RETURN, PAGE}}
 	// below the image, zeros: the game objects a constructor reads through are not built, so a read through
 	// their null pointers finds zero, as flags never set
 	for region in regions {
@@ -148,6 +151,9 @@ start_engine :: proc(run: ^Exe_Run) -> Exe_Error {
 	if unicorn.reg_write(run.engine, .FS, &fs) != unicorn.OK do return .Engine_Failed
 	end_of_chain := u32(0xffff_ffff)
 	unicorn.mem_write(run.engine, THREAD_BASE, &end_of_chain, 4)
+	store_f32 := [6]u8{0xd9, 0x1d, 0, 0, 0, 0} // fstp dword [F32_RESULT]
+	endian.put_u32(store_f32[2:], .Little, F32_RESULT)
+	unicorn.mem_write(run.engine, F32_RETURN, &store_f32, size_of(store_f32))
 
 	hook: unicorn.Hook
 	if unicorn.hook_add(run.engine, &hook, unicorn.HOOK_CODE, rawptr(answer_stub), run, STUB_BASE, STUB_BASE + STUB_SIZE - 1) != unicorn.OK do return .Engine_Failed
@@ -156,7 +162,7 @@ start_engine :: proc(run: ^Exe_Run) -> Exe_Error {
 }
 
 // A thiscall constructor on a fresh, zeroed block of the given size, run to its return; the block as it left it.
-run_constructor :: proc(run: ^Exe_Run, address: u32, size: u32) -> ([]u8, Exe_Error) {
+run_constructor :: proc(run: ^Run, address: u32, size: u32) -> ([]u8, Error) {
 	this := allocate(run, size)
 	if this == 0 do return nil, .Out_Of_Heap
 	if error := run_method(run, address, this); error != .None do return nil, error
@@ -164,31 +170,67 @@ run_constructor :: proc(run: ^Exe_Run, address: u32, size: u32) -> ([]u8, Exe_Er
 }
 
 // A fresh, zeroed block on the run's heap, for methods that build into one object in turn.
-new_block :: proc(run: ^Exe_Run, size: u32) -> (u32, Exe_Error) {
+new_block :: proc(run: ^Run, size: u32) -> (u32, Error) {
 	this := allocate(run, size)
 	return this, this == 0 ? .Out_Of_Heap : .None
 }
 
 // A thiscall method with no arguments on this, run to its return.
-run_method :: proc(run: ^Exe_Run, address: u32, this: u32) -> Exe_Error {
+run_method :: proc(run: ^Run, address: u32, this: u32) -> Error {
+	_, error := call(run, address, this, nil)
+	return error
+}
+
+// A function run to its return: this in ecx (thiscall; cdecl and stdcall do not read it), the arguments on the stack
+// first word nearest, as the caller pushed them; a float goes as its bits, a double as two words, low first. Its eax.
+call :: proc(run: ^Run, address: u32, this: u32, arguments: []u32) -> (result: u32, error: Error) {
+	enter(run, address, this, arguments, STOP_ADDRESS, STOP_ADDRESS) or_return
+	unicorn.reg_read(run.engine, .EAX, &result)
+	return result, .None
+}
+
+// The same, for a function that returns a float on the x87 stack; the value is taken off it.
+call_f32 :: proc(run: ^Run, address: u32, this: u32, arguments: []u32) -> (result: f32, error: Error) {
+	enter(run, address, this, arguments, F32_RETURN, F32_STORED) or_return
+	if unicorn.mem_read(run.engine, F32_RESULT, &result, 4) != unicorn.OK do return 0, .Bad_Access
+	return result, .None
+}
+
+// The x87 control word the calls run under: precision and rounding, as the game's host set them.
+set_float_control :: proc(run: ^Run, control_word: u16) -> Error {
+	word := u32(control_word)
+	return unicorn.reg_write(run.engine, .FPCW, &word) == unicorn.OK ? .None : .Engine_Failed
+}
+
+@(private = "file")
+enter :: proc(run: ^Run, address, this: u32, arguments: []u32, back, until: u32) -> Error {
+	if len(arguments) > MOST_ARGUMENTS do return .Too_Large
 	this := this
-	stack := u32(STACK_BASE + STACK_SIZE - 64)
-	stop := u32(STOP_ADDRESS)
-	unicorn.mem_write(run.engine, u64(stack), &stop, 4)
+	frame: [1 + MOST_ARGUMENTS]u32
+	frame[0] = back
+	copy(frame[1:], arguments)
+	stack := u32(STACK_BASE + STACK_SIZE - size_of(frame) - 64)
+	unicorn.mem_write(run.engine, u64(stack), &frame, u64(4 * (1 + len(arguments))))
 	unicorn.reg_write(run.engine, .ESP, &stack)
 	unicorn.reg_write(run.engine, .ECX, &this)
 	run.failure = .None
-	result := unicorn.emu_start(run.engine, u64(address), STOP_ADDRESS, 0, RUN_MOST_INSTRUCTIONS)
+	result := unicorn.emu_start(run.engine, u64(address), u64(until), 0, RUN_MOST_INSTRUCTIONS)
 	unicorn.reg_read(run.engine, .EIP, &run.stopped_at)
 	if run.failure != .None do return run.failure
 	if result != unicorn.OK do return .Bad_Access
-	if run.stopped_at != STOP_ADDRESS do return .Too_Long
+	if run.stopped_at != until do return .Too_Long
 	return .None
+}
+
+// Bytes into the run's memory, as a function's argument block.
+write_memory :: proc(run: ^Run, address: u32, bytes: []u8) -> Error {
+	if len(bytes) == 0 do return .None
+	return unicorn.mem_write(run.engine, u64(address), raw_data(bytes), u64(len(bytes))) == unicorn.OK ? .None : .Bad_Access
 }
 
 // A zeroed block from the run's heap; 0 when it is spent.
 @(private = "file")
-allocate :: proc(run: ^Exe_Run, size: u32) -> u32 {
+allocate :: proc(run: ^Run, size: u32) -> u32 {
 	start := (run.heap_next + 15) &~ 15
 	if u64(start) + u64(size) > HEAP_SIZE do return 0
 	run.heap_next = start + size
@@ -198,7 +240,7 @@ allocate :: proc(run: ^Exe_Run, size: u32) -> u32 {
 // The C runtime calls the constructors make. cdecl: the caller pops; each returns to the address on the stack.
 @(private = "file")
 answer_stub :: proc "c" (engine: ^unicorn.Engine, address: u64, size: u32, data: rawptr) {
-	run := (^Exe_Run)(data)
+	run := (^Run)(data)
 	context = runtime.default_context()
 	if address == STOP_ADDRESS do return
 	index := int((address - STUB_BASE) / 16)
@@ -233,19 +275,19 @@ answer_stub :: proc "c" (engine: ^unicorn.Engine, address: u64, size: u32, data:
 
 @(private = "file")
 note_unmapped :: proc "c" (engine: ^unicorn.Engine, kind: i32, address: u64, size: i32, value: i64, data: rawptr) -> bool {
-	(^Exe_Run)(data).unreached = u32(address)
+	(^Run)(data).unreached = u32(address)
 	return false
 }
 
 @(private = "file")
-stop_run :: proc(run: ^Exe_Run, failure: Exe_Error, import_name: string) {
+stop_run :: proc(run: ^Run, failure: Error, import_name: string) {
 	run.failure = failure
 	run.failed_import = import_name
 	unicorn.emu_stop(run.engine)
 }
 
 // Where a pattern ("6a ff ?? 64") occurs in the image, as addresses; ?? is any byte.
-find_pattern :: proc(run: ^Exe_Run, pattern: string, allocator := context.allocator) -> []u32 {
+find_pattern :: proc(run: ^Run, pattern: string, allocator := context.allocator) -> []u32 {
 	words := strings.fields(pattern, context.temp_allocator)
 	found := make([dynamic]u32, allocator)
 	outer: for start in 0 ..= len(run.image) - len(words) {
@@ -271,21 +313,21 @@ hex_digit :: proc(character: u8) -> u8 {
 }
 
 @(private = "file")
-read16 :: proc(data: []u8, at: int) -> (u16, Exe_Error) {
+read16 :: proc(data: []u8, at: int) -> (u16, Error) {
 	if at < 0 || at > len(data) - 2 do return 0, .Bad_Layout
 	value, _ := endian.get_u16(data[at:], .Little)
 	return value, .None
 }
 
 @(private = "file")
-read32 :: proc(data: []u8, at: int) -> (u32, Exe_Error) {
+read32 :: proc(data: []u8, at: int) -> (u32, Error) {
 	if at < 0 || at > len(data) - 4 do return 0, .Bad_Layout
 	value, _ := endian.get_u32(data[at:], .Little)
 	return value, .None
 }
 
 @(private = "file")
-write32 :: proc(data: []u8, at: int, value: u32) -> Exe_Error {
+write32 :: proc(data: []u8, at: int, value: u32) -> Error {
 	if at < 0 || at > len(data) - 4 do return .Bad_Layout
 	endian.put_u32(data[at:], .Little, value)
 	return .None
@@ -293,7 +335,7 @@ write32 :: proc(data: []u8, at: int, value: u32) -> Exe_Error {
 
 // a NUL ended name inside the image, at most 256 bytes
 @(private = "file")
-text_at :: proc(data: []u8, at: int) -> (string, Exe_Error) {
+text_at :: proc(data: []u8, at: int) -> (string, Error) {
 	if at < 0 || at >= len(data) do return "", .Bad_Layout
 	rest := data[at:][:min(256, len(data) - at)]
 	end := 0
@@ -303,14 +345,14 @@ text_at :: proc(data: []u8, at: int) -> (string, Exe_Error) {
 }
 
 // The f32 a code operand points at: the operand is the absolute address of a constant in the image.
-pool_f32 :: proc(run: ^Exe_Run, operand: u32) -> (value: f32, error: Exe_Error) {
+pool_f32 :: proc(run: ^Run, operand: u32) -> (value: f32, error: Error) {
 	address := read32(run.image, int(operand) - int(run.base)) or_return
 	bits := read32(run.image, int(address) - int(run.base)) or_return
 	return transmute(f32)bits, .None
 }
 
 // The run's memory after it ran, where a constructor left blocks it built on the heap.
-read_memory :: proc(run: ^Exe_Run, address: u32, size: u32, allocator := context.allocator) -> ([]u8, Exe_Error) {
+read_memory :: proc(run: ^Run, address: u32, size: u32, allocator := context.allocator) -> ([]u8, Error) {
 	if size > HEAP_SIZE do return nil, .Too_Large
 	block := make([]u8, size, allocator)
 	if unicorn.mem_read(run.engine, u64(address), raw_data(block), u64(size)) != unicorn.OK do return nil, .Bad_Access
@@ -318,6 +360,6 @@ read_memory :: proc(run: ^Exe_Run, address: u32, size: u32, allocator := context
 }
 
 // A 32 bit value in the code itself, as an instruction's immediate.
-code_u32 :: proc(run: ^Exe_Run, address: u32) -> (u32, Exe_Error) {
+code_u32 :: proc(run: ^Run, address: u32) -> (u32, Error) {
 	return read32(run.image, int(address) - int(run.base))
 }

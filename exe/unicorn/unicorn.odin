@@ -33,6 +33,7 @@ Register :: enum i32 {
 	FS   = 32,
 	SS   = 49,
 	GDTR = 243,
+	FPCW = 246, // x87 control word
 }
 
 // a descriptor table register

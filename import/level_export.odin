@@ -5,6 +5,7 @@ import "core:fmt"
 import "core:os"
 import "core:slice"
 import "core:strings"
+import "../exe"
 import "../dataset"
 import "gltf"
 
@@ -12,11 +13,11 @@ UNDEFINED_SURFACE :: 0 // the surface id the game fell back to
 
 // (hole level-export :tags level :sev unchecked :needs (glb-writer)) each Maps/<stage>.col, .mat, .trk and .dls to stages/<stage>/: collision.glb (the ground, every triangle with its surface maps, uvs and weights), surfaces.forms (the maps of each wetness and wear, by surface name), route.forms (spline, timing lines, brake wall quads), prop_collision.forms (the .trk's prop shapes and placements). The root chunk's two record arrays (flat quads a wheel stands on) are not exported yet.
 export_levels :: proc(game_directory, output_directory: string) -> Export_Error {
-	exe, exe_error := read_file_capped(path_join(game_directory, "RichardBurnsRally_SSE.exe"), EXE_MOST_BYTES, context.temp_allocator)
+	exe_image, exe_error := read_file_capped(path_join(game_directory, "RichardBurnsRally_SSE.exe"), exe.MOST_BYTES, context.temp_allocator)
 	if exe_error != .None do return .Bad_Input
-	run, load_error := load_exe(exe, context.temp_allocator)
+	run, load_error := exe.load(exe_image, context.temp_allocator)
 	if load_error != .None do return .Bad_Input
-	defer close_exe(run)
+	defer exe.close(run)
 	reader := Field_Reader{"exe", make([dynamic]string, context.temp_allocator)}
 	names := extract_surface_names(run, &reader)
 	// a surface physics.lsp does not define read as Undefined in the game

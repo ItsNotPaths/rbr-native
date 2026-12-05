@@ -1,6 +1,7 @@
 package main
 
 import sim "../vendor/gravlparty/sim/rbr"
+import "../exe"
 
 SPRING_DEF_PATTERN :: "6a ff 68 ?? ?? ?? ?? 64 a1 00 00 00 00 50 64 89 25 00 00 00 00 51 56 57 8b f1 68 ?? ?? ?? ?? 89 74 24 0c e8 ?? ?? ?? ?? 8d 4e 0c c7 44 24 14 00 00 00 00 c7 06 ?? ?? ?? ?? e8 ?? ?? ?? ?? 8d 4e 1c c6 44 24 14 01 e8 ??"
 HINGE_DEF_PATTERN :: "6a ff 68 ?? ?? ?? ?? 64 a1 00 00 00 00 50 64 89 25 00 00 00 00 51 8b 44 24 14 53 55 56 57 8b f1 50 89 74 24 14 e8 ?? ?? ?? ?? 68 ?? ?? ?? ?? 68"
@@ -13,7 +14,7 @@ STARTER_PATTERN :: "8c 00 00 00 f3 0f 59 c8 f3 0f 59 4c 24 04 f3 0f 59 05 ?? ?? 
 DISC_RESET_PATTERN :: "02 00 8b ce 89 5f 0c e8 ?? ?? ?? ?? bb 00 65 cd 1d 8b cf 89 5e 0c e8 ?? ?? ?? ?? d9 44 24 20 89 5f 0c"
 
 // The car's values that are the same for every car and live only in the exe.
-extract_car_constants :: proc(run: ^Exe_Run, car: ^sim.Car, reader: ^Field_Reader) {
+extract_car_constants :: proc(run: ^exe.Run, car: ^sim.Car, reader: ^Field_Reader) {
 	if spring := run_found_constructor(run, reader, SPRING_DEF_PATTERN, 0x100); spring != nil {
 		for &wheel in car.wheels do wheel.spring_damper.droop_stiffness = block_f32(spring, 0xa8)
 	}
@@ -45,10 +46,10 @@ extract_car_constants :: proc(run: ^Exe_Run, car: ^sim.Car, reader: ^Field_Reade
 // The pad's grip rose over the disc's temperature on a ten point table between two knees; the original reset the
 // disc to one temperature every step, so one grip is all it ever used.
 @(private = "file")
-brake_friction :: proc(run: ^Exe_Run, reader: ^Field_Reader, drive: []u8) -> f32 {
+brake_friction :: proc(run: ^exe.Run, reader: ^Field_Reader, drive: []u8) -> f32 {
 	address, found := found_once(run, reader, DISC_RESET_PATTERN)
 	if !found do return 0
-	disc, error := code_u32(run, address + 13) // micro kelvin
+	disc, error := exe.code_u32(run, address + 13) // micro kelvin
 	if error != .None {
 		report(reader, "the disc temperature: %v", error)
 		return 0
@@ -63,7 +64,7 @@ brake_friction :: proc(run: ^Exe_Run, reader: ^Field_Reader, drive: []u8) -> f32
 }
 
 // The tyres' values that no tyre file gives.
-extract_tyre_constants :: proc(run: ^Exe_Run, tyres: ^sim.Tyre_Set, reader: ^Field_Reader) {
+extract_tyre_constants :: proc(run: ^exe.Run, tyres: ^sim.Tyre_Set, reader: ^Field_Reader) {
 	radius := found_f32(run, reader, ROLLING_RADIUS_PATTERN, 18)
 	tyre_def := run_found_constructor(run, reader, TYRE_DEF_PATTERN, 0x400)
 	for &tyre in tyres {

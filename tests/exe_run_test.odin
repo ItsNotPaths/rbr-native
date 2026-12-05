@@ -1,16 +1,17 @@
 package tests
 
 import "core:encoding/endian"
+import "../exe"
 import "core:math"
 import "core:os"
 import "core:testing"
 import importer "../import"
 import sim "../vendor/gravlparty/sim/rbr"
 
-game_exe :: proc() -> ^importer.Exe_Run {
+game_exe :: proc() -> ^exe.Run {
 	data, error := os.read_entire_file_from_path("game/RichardBurnsRally_SSE.exe", context.temp_allocator)
 	if error != nil do return nil
-	run, load_error := importer.load_exe(data, context.temp_allocator)
+	run, load_error := exe.load(data, context.temp_allocator)
 	if load_error != .None do return nil
 	return run
 }
@@ -25,11 +26,11 @@ exe_runs_the_engine_constructor :: proc(test: ^testing.T) {
 	defer free_all(context.temp_allocator)
 	run := game_exe()
 	if run == nil do return
-	defer importer.close_exe(run)
-	found := importer.find_pattern(run, "6a ff 68 ?? ?? ?? ?? 64 a1 00 00 00 00 50 64 89 25 00 00 00 00 83 ec 0c 53 55 56 57 8b f1 68 ??", context.temp_allocator)
+	defer exe.close(run)
+	found := exe.find_pattern(run, "6a ff 68 ?? ?? ?? ?? 64 a1 00 00 00 00 50 64 89 25 00 00 00 00 83 ec 0c 53 55 56 57 8b f1 68 ??", context.temp_allocator)
 	testing.expect_value(test, len(found), 1)
 	if len(found) != 1 do return
-	def, error := importer.run_constructor(run, found[0], 0x2870)
+	def, error := exe.run_constructor(run, found[0], 0x2870)
 	testing.expectf(test, error == .None, "%v %s at %x reaching %x", error, run.failed_import, run.stopped_at, run.unreached)
 	if error != .None do return
 	testing.expect_value(test, f32_at(def, 0x2708), 0.19)
@@ -47,7 +48,7 @@ exe_load_refuses_broken_headers :: proc(test: ^testing.T) {
 	Change :: struct {
 		at:       int,
 		value:    u32,
-		expected: importer.Exe_Error,
+		expected: exe.Error,
 	}
 	changes := []Change {
 		{0x3c, 0x7fff_fff0, .Bad_Layout}, // the PE header past the end
@@ -65,13 +66,13 @@ exe_load_refuses_broken_headers :: proc(test: ^testing.T) {
 		} else {
 			endian.put_u32(data[change.at:], .Little, change.value)
 		}
-		run, load_error := importer.load_exe(data, context.temp_allocator)
-		if run != nil do importer.close_exe(run)
+		run, load_error := exe.load(data, context.temp_allocator)
+		if run != nil do exe.close(run)
 		testing.expectf(test, load_error == change.expected, "case %d: %v", index, load_error)
 	}
 	for size in ([]int{0, 2, 0x40, header + 8}) {
-		run, load_error := importer.load_exe(original[:size], context.temp_allocator)
-		if run != nil do importer.close_exe(run)
+		run, load_error := exe.load(original[:size], context.temp_allocator)
+		if run != nil do exe.close(run)
 		testing.expectf(test, load_error != .None, "a %d byte file loaded", size)
 	}
 }
@@ -81,7 +82,7 @@ exe_engine_is_the_shipped_engine :: proc(test: ^testing.T) {
 	defer free_all(context.temp_allocator)
 	run := game_exe()
 	if run == nil do return
-	defer importer.close_exe(run)
+	defer exe.close(run)
 	reader := importer.Field_Reader{"exe", make([dynamic]string, context.temp_allocator)}
 	engine: sim.Engine
 	importer.extract_engine(run, &engine, &reader)
@@ -117,7 +118,7 @@ exe_car_and_tyre_constants :: proc(test: ^testing.T) {
 	defer free_all(context.temp_allocator)
 	run := game_exe()
 	if run == nil do return
-	defer importer.close_exe(run)
+	defer exe.close(run)
 	reader := importer.Field_Reader{"exe", make([dynamic]string, context.temp_allocator)}
 	car: sim.Car
 	tyres: sim.Tyre_Set
@@ -147,7 +148,7 @@ exe_damage_table :: proc(test: ^testing.T) {
 	defer free_all(context.temp_allocator)
 	run := game_exe()
 	if run == nil do return
-	defer importer.close_exe(run)
+	defer exe.close(run)
 	reader := importer.Field_Reader{"exe", make([dynamic]string, context.temp_allocator)}
 	table := new(sim.Damage_Table, context.temp_allocator)
 	importer.extract_damage(run, table, &reader)

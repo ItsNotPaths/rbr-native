@@ -11,6 +11,7 @@ gravlparty (`sim/rbr/`), which is vendored and never edited here. The line betwe
 
 - `import/`: `rbr-import <game> <out>`, the game's files to glb, dds, levels and the car dataset.
 - `dataset/`: the files rbr-import writes and the loader reads.
+- `exe/`: the player's exe in Unicorn, to run its functions and find its data by byte pattern.
 - `loader/`: those files into step values (libforms); a level as one standard glb too.
 - `levelgen/`: `rbr-levelgen <out.glb>`, a test ground as one standard glb level.
 - `scene/`: the frame scene types of `docs/scene.md`, the standard for assets, levels and drawing.

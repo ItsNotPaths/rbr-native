@@ -1,5 +1,7 @@
 package main
 
+import "../exe"
+
 // push size; push table; mov ecx, section; call: how the game hands an .lsp section's field table to its reader
 SCHEMA_TABLE_PATTERN :: "68 ?? ?? ?? ?? 68 ?? ?? ?? ?? b9 ?? ?? ?? ?? e8"
 SCHEMA_ENTRY_BYTES :: 16 // name, nested section, offset (low 2 bits flags), 0
@@ -12,9 +14,9 @@ Surface_Names :: [256]Maybe(string)
 
 // A surface's id is where its record sits among the material manager's, one per 0x58 bytes; the surfaces'
 // field table gives each name with its record's offset.
-extract_surface_names :: proc(run: ^Exe_Run, reader: ^Field_Reader) -> (names: Surface_Names) {
+extract_surface_names :: proc(run: ^exe.Run, reader: ^Field_Reader) -> (names: Surface_Names) {
 	tables := 0
-	for site in find_pattern(run, SCHEMA_TABLE_PATTERN, context.temp_allocator) {
+	for site in exe.find_pattern(run, SCHEMA_TABLE_PATTERN, context.temp_allocator) {
 		operands, has_operands := image_bytes(run, site, 10)
 		if !has_operands do continue
 		size, table := word32(operands, 1), word32(operands, 6)
@@ -37,7 +39,7 @@ extract_surface_names :: proc(run: ^Exe_Run, reader: ^Field_Reader) -> (names: S
 }
 
 @(private = "file")
-lists_surface :: proc(run: ^Exe_Run, entries: []u8) -> bool {
+lists_surface :: proc(run: ^exe.Run, entries: []u8) -> bool {
 	for at := 0; at < len(entries); at += SCHEMA_ENTRY_BYTES {
 		if name, has_name := image_text(run, word32(entries, at)); has_name && name == SURFACE_TABLE_NAME do return true
 	}
@@ -46,7 +48,7 @@ lists_surface :: proc(run: ^Exe_Run, entries: []u8) -> bool {
 
 // Bytes of the image at an address, as mapped; false past its end.
 @(private = "file")
-image_bytes :: proc(run: ^Exe_Run, address: u32, size: int) -> ([]u8, bool) {
+image_bytes :: proc(run: ^exe.Run, address: u32, size: int) -> ([]u8, bool) {
 	offset := int(address) - int(run.base)
 	if !inside(run.image, offset, size) do return nil, false
 	return run.image[offset:][:size], true
@@ -54,7 +56,7 @@ image_bytes :: proc(run: ^Exe_Run, address: u32, size: int) -> ([]u8, bool) {
 
 // a NUL ended name in the image, at most 128 bytes
 @(private = "file")
-image_text :: proc(run: ^Exe_Run, address: u32) -> (string, bool) {
+image_text :: proc(run: ^exe.Run, address: u32) -> (string, bool) {
 	offset := int(address) - int(run.base)
 	if offset < 0 || offset >= len(run.image) do return "", false
 	rest := run.image[offset:][:min(128, len(run.image) - offset)]

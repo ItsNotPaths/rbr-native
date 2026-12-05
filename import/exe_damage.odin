@@ -1,6 +1,7 @@
 package main
 
 import sim "../vendor/gravlparty/sim/rbr"
+import "../exe"
 
 DAMAGE_TABLES_PATTERN :: "56 57 c7 01 ?? ?? ?? ?? 8d 81 8c 00 00 00 be 40 00 00 00 33 d2 89 50 fc 89 10 05 88 00 00 00 4e"
 DAMAGE_GROUPS_PATTERN :: "83 ec 08 53 55 56 57 8b f9 89 7c 24 10 8d 87 88 00 00 00 b9 40 00 00 00 eb 06 8d 9b 00 00 00 00"
@@ -12,10 +13,10 @@ DAMAGE_CODES :: 29
 // The original's damage table, built by code: the zones with their defaults and graph, then each zone's group of
 // entries. An entry names its effect by the function that applies it; the adding function's jump table gives
 // each function's code.
-extract_damage :: proc(run: ^Exe_Run, table: ^sim.Damage_Table, reader: ^Field_Reader) {
+extract_damage :: proc(run: ^exe.Run, table: ^sim.Damage_Table, reader: ^Field_Reader) {
 	codes := effect_codes(run, reader)
 	if codes == nil do return
-	this, error := new_block(run, DAMAGE_TABLES_SIZE)
+	this, error := exe.new_block(run, DAMAGE_TABLES_SIZE)
 	if error != .None {
 		report(reader, "the damage tables: %v", error)
 		return
@@ -23,12 +24,12 @@ extract_damage :: proc(run: ^Exe_Run, table: ^sim.Damage_Table, reader: ^Field_R
 	for pattern in ([]string{DAMAGE_TABLES_PATTERN, DAMAGE_GROUPS_PATTERN}) {
 		address, found := found_once(run, reader, pattern)
 		if !found do return
-		if run_error := run_method(run, address, this); run_error != .None {
+		if run_error := exe.run_method(run, address, this); run_error != .None {
 			report(reader, "a damage builder: %v %s at %x reaching %x", run_error, run.failed_import, run.stopped_at, run.unreached)
 			return
 		}
 	}
-	block, read_error := read_memory(run, this, DAMAGE_TABLES_SIZE, context.temp_allocator)
+	block, read_error := exe.read_memory(run, this, DAMAGE_TABLES_SIZE, context.temp_allocator)
 	if read_error != .None {
 		report(reader, "the damage tables: %v", read_error)
 		return
@@ -150,7 +151,7 @@ zone_links :: proc(reader: ^Field_Reader, block: []u8, at: int, links: []sim.Dam
 
 // Function to code, from the adding function's jump table: case c sets the function with mov edx, imm32.
 @(private = "file")
-effect_codes :: proc(run: ^Exe_Run, reader: ^Field_Reader) -> map[u32]int {
+effect_codes :: proc(run: ^exe.Run, reader: ^Field_Reader) -> map[u32]int {
 	adder, found := found_once(run, reader, DAMAGE_ADD_PATTERN)
 	if !found do return nil
 	offset := int(adder - run.base)
@@ -165,13 +166,13 @@ effect_codes :: proc(run: ^Exe_Run, reader: ^Field_Reader) -> map[u32]int {
 		report(reader, "no jump table in the damage adder")
 		return nil
 	}
-	table, error := code_u32(run, run.base + u32(jump) + 3)
+	table, error := exe.code_u32(run, run.base + u32(jump) + 3)
 	codes := make(map[u32]int, context.temp_allocator)
 	for code in 0 ..< DAMAGE_CODES {
-		target, target_error := code_u32(run, table + u32(4 * code))
+		target, target_error := exe.code_u32(run, table + u32(4 * code))
 		at := int(target) - int(run.base)
 		if error != .None || target_error != .None || at < 0 || at + 5 > len(run.image) || run.image[at] != 0xba do continue
-		function, _ := code_u32(run, target + 1)
+		function, _ := exe.code_u32(run, target + 1)
 		codes[function] = code
 	}
 	if len(codes) == 0 do report(reader, "the damage adder's jump table named no functions")
