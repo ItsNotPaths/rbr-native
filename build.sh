@@ -12,4 +12,5 @@ mkdir -p build
 odin build import -out:build/rbr-import -vet -strict-style
 odin build levelgen -out:build/rbr-levelgen -vet -strict-style
 odin build demo -out:build/demo -vet -strict-style
-echo build/rbr-import build/rbr-levelgen build/demo
+odin build behave -out:build/behave-run -vet -strict-style
+echo build/rbr-import build/rbr-levelgen build/demo build/behave-run
