@@ -176,6 +176,7 @@ import_hinge :: proc(reader: ^Field_Reader, files: Car_Files, name: string, cent
 		}
 	}
 	hinge.starts_free = def_has(files, name, "Unlocked") && def_number(reader, files, name, "Unlocked") != 0
+	hinge.break_chain = def_has(files, name, "BreakChain") && def_number(reader, files, name, "BreakChain") != 0
 	hinge.sleep = part_sleep(reader, files, name)
 	return hinge
 }

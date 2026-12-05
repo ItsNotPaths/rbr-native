@@ -97,10 +97,10 @@ car_import_folds_the_hinge_frames :: proc(test: ^testing.T) {
 	testing.expectf(test, close_to(door.face_normal, {1, 0, 0}), "face %v", door.face_normal)
 	testing.expect_value(test, door.mass, 20)
 	_, has_stop := door.stop.?
-	testing.expect(test, has_stop && !door.starts_free)
+	testing.expect(test, has_stop && !door.starts_free && !door.break_chain)
 
 	exhaust := xsara.hinges[.Exhaust]
-	testing.expect(test, exhaust.starts_free)
+	testing.expect(test, exhaust.starts_free && exhaust.break_chain) // a touch never tears it off
 	testing.expect_value(test, exhaust.face_area, 0)
 	// at rest the part's own frame is turned as its face is: the door's face is -z in its own frame
 	turned := linalg.quaternion_mul_vector3(door.rest, [3]f32{0, 0, -1})
