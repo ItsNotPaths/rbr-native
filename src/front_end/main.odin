@@ -203,6 +203,8 @@ drive :: proc(setup: host.Session_Setup, surface: string, data_folder: string) {
 		}
 		screen_camera.fovy = math.to_degrees(view.field_of_view)
 		cockpit := view.cockpit && has_car_model && !show_collision
+		_, keeping_gear := controls.gear.(sim.Keep_Gear)
+		driver_controls := Driver_Controls{!keeping_gear, controls.handbrake}
 		if has_car_model do pose_car_model(&car_model, local, session.placement, session.seen[session.seat].dents, world.world, wipers_running, frame_time)
 
 		draw_start := time.tick_now()
@@ -223,7 +225,7 @@ drive :: proc(setup: host.Session_Setup, surface: string, data_folder: string) {
 		if show_collision || !has_car_model {
 			draw_car(car, local.tyre, state^)
 		} else if !cockpit {
-			draw_car_with_people(&car_model, &people, &drawing, false, {state.steering.turn, car.steering.lock}, session.passengers[session.seat], host.session_time(session))
+			draw_car_with_people(&car_model, &people, &drawing, false, {state.steering.turn, car.steering.lock}, driver_controls, session.passengers[session.seat], host.session_time(session))
 		}
 		if show_brake_walls do draw_brake_walls(brake_walls, ground_material)
 		rl.EndMode3D()
@@ -231,7 +233,7 @@ drive :: proc(setup: host.Session_Setup, surface: string, data_folder: string) {
 		if cockpit && clear_depth(drawing) {
 			rlgl.SetClipPlanes(f64(view.near), COCKPIT_FAR)
 			rl.BeginMode3D(screen_camera)
-			draw_car_with_people(&car_model, &people, &drawing, true, {state.steering.turn, car.steering.lock}, session.passengers[session.seat], host.session_time(session))
+			draw_car_with_people(&car_model, &people, &drawing, true, {state.steering.turn, car.steering.lock}, driver_controls, session.passengers[session.seat], host.session_time(session))
 			rl.EndMode3D()
 		}
 		speed := linalg.dot(body.velocity, forward) * 3.6

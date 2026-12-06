@@ -115,6 +115,7 @@ Car_Model :: struct {
 	placed:  []bool, // shown this frame
 	seats:   [Seat]Maybe(int), // the node each person sits at
 	steering_wheel: Maybe(int), // the cockpit's, which the driver's hands hold
+	levers: [Lever]Maybe(int), // where the driver's right hand takes each
 	wiper_time: f32, // seconds into the wipers' up and back cycle, at rest at its start
 }
 
@@ -126,6 +127,21 @@ Seat :: enum {
 SEAT_NODES := [Seat]string {
 	.Driver   = "D_driver_use",
 	.Codriver = "D_codriver_use",
+}
+
+// The places the driver's right hand goes off the wheel.
+Lever :: enum {
+	Gear,
+	Gear_Pushed,
+	Handbrake,
+	Handbrake_Pulled,
+}
+
+LEVER_NODES := [Lever]string {
+	.Gear             = "D_hand R_gear",
+	.Gear_Pushed      = "D_hand R_gear p",
+	.Handbrake        = "D_hand R_handbrake",
+	.Handbrake_Pulled = "D_hand R_handbrake p",
 }
 
 // cars/<car>/model.glb with the surface's wheel set shown; false when it does not load.
@@ -159,6 +175,7 @@ load_car_model :: proc(path, surface: string, drawing: Drawing) -> (model: Car_M
 		}
 		item.drive = node_drive(node.name)
 		for name, seat in SEAT_NODES do if node.name == name do model.seats[seat] = index
+		for name, lever in LEVER_NODES do if node.name == name do model.levers[lever] = index
 		mesh := node.mesh.? or_continue
 		items := make([dynamic]Draw_Item)
 		dents := make([dynamic]Item_Dent)

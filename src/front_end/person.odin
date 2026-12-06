@@ -20,16 +20,22 @@ Car_Steering :: struct {
 	lock: f32, // rad the car's wheel turns at full lock
 }
 
+// What the driver does this frame that moves the right hand off the wheel.
+Driver_Controls :: struct {
+	shifted:   bool, // a gear change asked for
+	handbrake: f32, // 0 .. 1 of the lever
+}
+
 // The people between the car's opaque parts and its glass, so the glass tints them.
-draw_car_with_people :: proc(car: ^Car_Model, people: ^[Seat]Maybe(Person_Model), drawing: ^Drawing, cockpit: bool, steering: Car_Steering, driver: host.Passenger, seconds: f64) {
+draw_car_with_people :: proc(car: ^Car_Model, people: ^[Seat]Maybe(Person_Model), drawing: ^Drawing, cockpit: bool, steering: Car_Steering, controls: Driver_Controls, driver: host.Passenger, seconds: f64) {
 	draw_car_model(car, drawing, cockpit, false)
-	draw_people(people, car, drawing, steering, driver, seconds)
+	draw_people(people, car, drawing, steering, controls, driver, seconds)
 	draw_car_model(car, drawing, cockpit, true)
 }
 
 // Each person who loaded, at their seat in the car, once the car's nodes are placed this frame. driver: the body the
-// car shakes; seconds: the clock a looping clip plays on.
-draw_people :: proc(people: ^[Seat]Maybe(Person_Model), car: ^Car_Model, drawing: ^Drawing, steering: Car_Steering, driver: host.Passenger, seconds: f64) {
+// car shakes; seconds: the clock the clips and the hand's moves play on.
+draw_people :: proc(people: ^[Seat]Maybe(Person_Model), car: ^Car_Model, drawing: ^Drawing, steering: Car_Steering, controls: Driver_Controls, driver: host.Passenger, seconds: f64) {
 	for &held, seat in people {
 		person := (&held.?) or_continue
 		node := car.seats[seat].? or_continue
@@ -41,7 +47,11 @@ draw_people :: proc(people: ^[Seat]Maybe(Person_Model), car: ^Car_Model, drawing
 			if shake, has_shake := person.shake.?; has_shake do shake_person(person, shake, driver, car.worlds[car.root])
 			wheel, has_wheel := car.steering_wheel.?
 			grip, has_grip := person.grip.?
-			if has_wheel && has_grip && car.placed[wheel] do hold_wheel(person, grip, car.worlds[wheel], car.worlds[car.root], turn * (steering.lock - clip.lock))
+			if has_wheel && has_grip && car.placed[wheel] {
+				hands := wheel_hands(person, grip, car.worlds[wheel], car.worlds[car.root], turn * (steering.lock - clip.lock))
+				if reach, has_reach := &person.reach.?; has_reach do move_right_hand(person, reach, grip.arms[RIGHT_ARM], &hands[RIGHT_ARM], controls, lever_points(car, node), car.worlds[node], seconds)
+				for arm, side in grip.arms do bend_arm(person, arm, hands[side])
+			}
 		case Looping_Clip:
 			pose_person(person, car.worlds[node], f32(math.mod(seconds, f64(clip.loop_time))))
 		case:
@@ -60,6 +70,7 @@ Person_Model :: struct {
 	tracks:        []Person_Track,
 	clip:          Person_Clip,
 	grip:          Maybe(Person_Grip), // none: the file lacks an arm's nodes
+	reach:         Maybe(Hand_Reach), // the driver's; none: the file lacks the moves or an arm's nodes
 	shake:         Maybe(Person_Shake), // none: the file lacks one of its nodes
 	worlds:        []matrix[4, 4]f32, // this frame's, screen frame
 	joints:        []int, // the skin's joints, as nodes
@@ -113,7 +124,7 @@ Person_Grip :: struct {
 
 // Bent so the hand reaches its grip.
 Person_Arm :: struct {
-	upper, lower, elbow, hand: int, // the upper and lower arm, the clip's elbow point, the hand
+	upper, lower, elbow, hand: int, // the upper and lower arm, the hand's rotation node at the elbow, the hand
 	upper_length:              f32, // m
 	lower_length:              f32,
 }
@@ -127,6 +138,7 @@ Person_Shake :: struct {
 SHAKE_NODES :: [4]string{"B_spine01", "B_head", "B_hand R", "B_hand L"}
 MOST_LEAN :: 0.2 // m per car axis of the body's offset that leans a bone; 0.2 tips it about 11 degrees
 
+RIGHT_ARM :: 0 // in ARM_NODES and a grip's arms
 ARM_NODES :: [2][4]string{{"B_upper arm R", "B_lower arm R", "B_hand rotation R", "B_hand R"}, {"B_upper arm L", "B_lower arm L", "B_hand rotation L", "B_hand L"}}
 WHEEL_NODE :: "D_steeringwheel"
 
@@ -191,7 +203,10 @@ load_person_model :: proc(path: string, drawing: Drawing) -> (model: Person_Mode
 		if loop_time, looping := extras.loop_time.?; looping && loop_time > 0 do model.clip = Looping_Clip{loop_time}
 		if steering && has_lock && lock > 0 do model.clip = Steering_Clip{straight_time, lock}
 	}
-	if grip, found := find_grip(&model, by_name); found do model.grip = grip
+	if grip, found := find_grip(&model, by_name); found {
+		model.grip = grip
+		if reach, has_reach := find_reach(&model, grip.arms[RIGHT_ARM], parsed); has_reach do model.reach = reach
+	}
 	if shake, found := find_shake(by_name); found do model.shake = shake
 
 	loading := Loading{"", make(map[string]rl.Texture2D), drawing.white, drawing.clear}
@@ -266,19 +281,22 @@ find_shake :: proc(by_name: map[string]int) -> (shake: Person_Shake, found: bool
 // The clip at time over each node's own transform, under place, a screen frame transform.
 pose_person :: proc(model: ^Person_Model, place: matrix[4, 4]f32, time: f32) {
 	copy(model.posed, model.rests)
-	for track in model.tracks {
-		value := sample_track(track, time)
-		rest := &model.posed[track.node]
-		switch track.path {
-		case .Translation:
-			rest.translation = value.xyz
-		case .Rotation:
-			rest.rotation = quaternion(x = value.x, y = value.y, z = value.z, w = value.w)
-		case .Scale:
-			rest.scale = value.xyz
-		}
-	}
+	for track in model.tracks do pose_track(model, track, time)
 	for root in model.roots do place_person_node(model, root, place, 0)
+}
+
+@(private = "file")
+pose_track :: proc(model: ^Person_Model, track: Person_Track, time: f32) {
+	value := sample_track(track, time)
+	rest := &model.posed[track.node]
+	switch track.path {
+	case .Translation:
+		rest.translation = value.xyz
+	case .Rotation:
+		rest.rotation = quaternion(x = value.x, y = value.y, z = value.z, w = value.w)
+	case .Scale:
+		rest.scale = value.xyz
+	}
 }
 
 // Between the keys about time, a turn's the short way, normalised; before and after them, the end keys.
@@ -330,19 +348,21 @@ lean_bone :: proc(model: ^Person_Model, bone: int, lean: [3]f32) {
 }
 
 // The hands where the clip holds its own wheel, moved onto the car's and turned about its axis by what the car's wheel
-// turns past the clip's; each arm bent to reach.
+// turns past the clip's.
 @(private = "file")
-hold_wheel :: proc(model: ^Person_Model, grip: Person_Grip, car_wheel, car_root: matrix[4, 4]f32, beyond_clip: f32) {
+wheel_hands :: proc(model: ^Person_Model, grip: Person_Grip, car_wheel, car_root: matrix[4, 4]f32, beyond_clip: f32) -> (hands: [2]matrix[4, 4]f32) {
 	centre := car_wheel[3].xyz
 	axis := linalg.normalize(car_wheel[2].xyz)
 	if linalg.dot(axis, car_root[2].xyz) < 0 do axis = -axis // forward: a right turn is clockwise to the driver
 	onto_car := linalg.matrix4_translate(centre - model.worlds[grip.wheel][3].xyz)
 	around := linalg.matrix4_translate(centre) * linalg.matrix4_rotate(beyond_clip, axis) * linalg.matrix4_translate(-centre)
-	for arm in grip.arms do bend_arm(model, arm, around * onto_car * model.worlds[arm.hand])
+	for arm, side in grip.arms do hands[side] = around * onto_car * model.worlds[arm.hand]
+	return
 }
 
-// The two bone reach: the elbow in the plane of the shoulder, the clip's elbow and the hand, the bones keeping their
-// lengths; out of reach, the arm points at the hand.
+// The two bone reach: the elbow in the plane of the shoulder, the lower arm's start as it comes in and the hand, the
+// bones keeping their lengths; out of reach, the arm points at the hand. The lower arm takes the new upper arm's roll,
+// the elbow node keeps its own.
 @(private = "file")
 bend_arm :: proc(model: ^Person_Model, arm: Person_Arm, hand: matrix[4, 4]f32) {
 	shoulder, target := model.worlds[arm.upper][3].xyz, hand[3].xyz
@@ -350,15 +370,15 @@ bend_arm :: proc(model: ^Person_Model, arm: Person_Arm, hand: matrix[4, 4]f32) {
 	distance := linalg.length(reach)
 	if distance < 1e-6 do return
 	along := reach / distance
-	hint := model.worlds[arm.elbow][3].xyz - shoulder
+	hint := model.worlds[arm.lower][3].xyz - shoulder
 	bend := linalg.normalize0(hint - along * linalg.dot(hint, along))
 	if bend == {} do return
 	upper, lower := arm.upper_length, arm.lower_length
 	out := clamp((distance * distance + upper * upper - lower * lower) / (2 * distance), 0, upper)
 	elbow := shoulder + along * out + bend * math.sqrt(max(upper * upper - out * out, 0))
 	model.worlds[arm.upper] = aimed_bone(model.worlds[arm.upper], shoulder, elbow)
-	model.worlds[arm.lower] = aimed_bone(model.worlds[arm.lower], elbow, target)
-	model.worlds[arm.elbow] = model.worlds[arm.lower]
+	model.worlds[arm.lower] = aimed_bone(model.worlds[arm.upper], elbow, target)
+	model.worlds[arm.elbow] = aimed_bone(model.worlds[arm.elbow], elbow, target)
 	model.worlds[arm.hand] = hand
 	for child in model.children[arm.hand] do place_person_node(model, child, hand, 0)
 }
@@ -400,4 +420,331 @@ rest_of :: proc(local: matrix[4, 4]f32) -> Node_Rest {
 	turn := linalg.matrix3_from_matrix4(local)
 	for axis in 0 ..< 3 do if scale[axis] > 0 do turn[axis] /= scale[axis]
 	return {local[3].xyz, linalg.quaternion_from_matrix3(turn), scale}
+}
+
+// The right hand's moves off the wheel to the gear lever and the handbrake and back, as the clip and the driver's
+// settings shape them, and the queue playing them.
+Hand_Reach :: struct {
+	curves:        [Hand_Curve]gltf.Read_Hand_Curve,
+	poses:         [Lever]Lever_Pose,
+	finger_tracks: []int, // into tracks: the nodes under the right hand
+	moves:         Hand_Moves,
+}
+
+// The clip at a lever's time, the person's frame.
+Lever_Pose :: struct {
+	hand, elbow: matrix[4, 4]f32, // the right hand's and its rotation node's
+	lower_arm:   [3]f32, // where the lower arm starts, which bends the elbow
+}
+
+Hand_Curve :: enum {
+	Wheel_To_Gear,
+	Gear_To_Gear_Pushed,
+	Wheel_To_Handbrake,
+	Handbrake_To_Handbrake_Pulled,
+	Gear_To_Handbrake,
+	Wheel_Gear, // the mime of a car with no gear lever points: the fingers move, the hand stays on the wheel
+}
+
+Wheel_At_Start :: struct {} // where the hand held the wheel as the step began
+Wheel_Now :: struct {} // where the hand holds the wheel this frame
+Hand_Place :: union #no_nil {
+	Wheel_At_Start,
+	Wheel_Now,
+	Lever,
+}
+
+HAND_CURVE_ENDS := [Hand_Curve][2]Hand_Place {
+	.Wheel_To_Gear                 = {Wheel_At_Start{}, Lever.Gear},
+	.Gear_To_Gear_Pushed           = {Lever.Gear, Lever.Gear_Pushed},
+	.Wheel_To_Handbrake            = {Wheel_At_Start{}, Lever.Handbrake},
+	.Handbrake_To_Handbrake_Pulled = {Lever.Handbrake, Lever.Handbrake_Pulled},
+	.Gear_To_Handbrake             = {Lever.Gear, Lever.Handbrake},
+	.Wheel_Gear                    = {Wheel_Now{}, Wheel_Now{}},
+}
+
+// One end of a curve, the seat's frame.
+Hand_End :: struct {
+	hand, elbow:               [3]f32, // the hand's point, and the lower arm's, which bends the elbow
+	hand_matrix, elbow_matrix: matrix[4, 4]f32, // the hand's and its rotation node's, blended along the curve
+}
+
+// A curve played forward or back.
+Hand_Step :: struct {
+	curve:    Hand_Curve,
+	reversed: bool,
+	held:     bool, // stays at its end until a later request lets it go
+}
+
+Hand_State :: enum {
+	On_Wheel,
+	Playing, // a step with more queued behind it
+	Last_Step, // playing or holding the last step queued
+}
+
+// The lever a chain of steps goes to.
+Hand_Goal :: enum {
+	None,
+	Gear,
+	Handbrake,
+}
+
+HAND_STEPS :: 20 // the ring's length, past any chain the requests queue
+
+Hand_Moves :: struct {
+	state:          Hand_State,
+	goal:           Hand_Goal,
+	steps:          [HAND_STEPS]Hand_Step, // a ring
+	current:        int, // the step playing
+	last:           int, // the last step queued
+	progress:       f32, // 0 .. 1 through the current step
+	handbrake:      f32, // the lever's value the queue last took
+	wheel:          Hand_End, // the hand and its rotation node on the wheel this frame
+	wheel_at_start: Hand_End, // the same as the step began, and through the last step
+	seconds:        f64, // the clock at the last frame
+}
+
+// The lever poses from the clip, and the nodes the fingers' times move.
+@(private = "file")
+find_reach :: proc(model: ^Person_Model, arm: Person_Arm, parsed: gltf.Read_Gltf) -> (reach: Hand_Reach, found: bool) {
+	if len(parsed.animations) == 0 do return
+	extras := parsed.animations[0].extras.rbr
+	times := extras.lever_times.? or_return
+	curves := extras.hand_curves.? or_return
+	reach.curves = {
+		.Wheel_To_Gear                 = curves.wheel_to_gear,
+		.Gear_To_Gear_Pushed           = curves.gear_to_gear_pushed,
+		.Wheel_To_Handbrake            = curves.wheel_to_handbrake,
+		.Handbrake_To_Handbrake_Pulled = curves.handbrake_to_handbrake_pulled,
+		.Gear_To_Handbrake             = curves.gear_to_handbrake,
+		.Wheel_Gear                    = curves.wheel_gear,
+	}
+	for curve in reach.curves do if !(curve.length > 0) || math.is_inf(curve.length) do return
+	lever_times := [Lever]f32 {
+		.Gear             = times.gear,
+		.Gear_Pushed      = times.gear_pushed,
+		.Handbrake        = times.handbrake,
+		.Handbrake_Pulled = times.handbrake_pulled,
+	}
+	for time, lever in lever_times {
+		pose_person(model, 1, time)
+		reach.poses[lever] = {model.worlds[arm.hand], model.worlds[arm.elbow], model.worlds[arm.lower][3].xyz}
+	}
+	below_hand := make([]bool, len(model.rests), context.temp_allocator)
+	mark_below(model, arm.hand, below_hand, 0)
+	tracks := make([dynamic]int)
+	for track, index in model.tracks do if below_hand[track.node] do append(&tracks, index)
+	reach.finger_tracks = tracks[:]
+	return reach, true
+}
+
+@(private = "file")
+mark_below :: proc(model: ^Person_Model, index: int, below: []bool, depth: int) {
+	if depth > MOST_PERSON_DEPTH do return
+	for child in model.children[index] {
+		below[child] = true
+		mark_below(model, child, below, depth + 1)
+	}
+}
+
+// Each lever point the car has, in the seat's frame.
+@(private = "file")
+lever_points :: proc(car: ^Car_Model, seat: int) -> (points: [Lever]Maybe([3]f32)) {
+	to_seat := linalg.inverse(car.nodes[seat].bind)
+	for node, lever in car.levers {
+		index := node.? or_continue
+		points[lever] = (to_seat * car.nodes[index].bind[3]).xyz
+	}
+	return
+}
+
+// The queue takes the driver's controls; then the step playing places the hand, its rotation node and the lower arm's
+// start, and poses the fingers. hand: the right hand on the wheel, the step's instead while one plays. place: the seat.
+@(private = "file")
+move_right_hand :: proc(model: ^Person_Model, reach: ^Hand_Reach, arm: Person_Arm, hand: ^matrix[4, 4]f32, controls: Driver_Controls, levers: [Lever]Maybe([3]f32), place: matrix[4, 4]f32, seconds: f64) {
+	moves := &reach.moves
+	to_seat := linalg.inverse(place)
+	hand_matrix, elbow_matrix := to_seat * hand^, to_seat * model.worlds[arm.elbow]
+	moves.wheel = {hand_matrix[3].xyz, elbow_matrix[3].xyz, hand_matrix, elbow_matrix}
+	has_gear := levers[.Gear] != nil && levers[.Gear_Pushed] != nil
+	if controls.shifted {
+		if has_gear {
+			request_shift(moves)
+		} else {
+			request_mime(moves)
+		}
+	}
+	if levers[.Handbrake] != nil && levers[.Handbrake_Pulled] != nil do request_handbrake(moves, controls.handbrake, has_gear)
+	if moves.state == .Last_Step do moves.wheel_at_start = moves.wheel
+	elapsed := f32(max(seconds - moves.seconds, 0))
+	moves.seconds = seconds
+	if moves.state == .On_Wheel do return
+
+	moves.progress = min(moves.progress, 1)
+	step := moves.steps[moves.current]
+	curve := reach.curves[step.curve]
+	share := step.reversed ? 1 - moves.progress : moves.progress
+	start, start_found := hand_end(reach, HAND_CURVE_ENDS[step.curve][0], levers)
+	end, end_found := hand_end(reach, HAND_CURVE_ENDS[step.curve][1], levers)
+	if start_found && end_found {
+		moved := blend_matrices(start.hand_matrix, end.hand_matrix, share)
+		moved[3].xyz = hermite(start.hand, end.hand, curve.hand_leaving, curve.hand_arriving, share)
+		hand^ = place * moved
+		model.worlds[arm.elbow] = place * blend_matrices(start.elbow_matrix, end.elbow_matrix, share)
+		lower_arm := hermite(start.elbow, end.elbow, curve.elbow_leaving, curve.elbow_arriving, share)
+		model.worlds[arm.lower][3] = place * [4]f32{lower_arm.x, lower_arm.y, lower_arm.z, 1}
+		finger_time := curve.finger_start_time + (curve.finger_end_time - curve.finger_start_time) * share
+		for track in reach.finger_tracks do pose_track(model, model.tracks[track], finger_time)
+	}
+	advance_step(moves, elapsed, curve.length)
+}
+
+// false: a lever the car lacks.
+@(private = "file")
+hand_end :: proc(reach: ^Hand_Reach, place: Hand_Place, levers: [Lever]Maybe([3]f32)) -> (end: Hand_End, found: bool) {
+	switch at in place {
+	case Wheel_At_Start:
+		start := reach.moves.wheel_at_start
+		return {start.hand, start.elbow, reach.moves.wheel.hand_matrix, reach.moves.wheel.elbow_matrix}, true
+	case Wheel_Now:
+		return reach.moves.wheel, true
+	case Lever:
+		point := levers[at].? or_return
+		pose := reach.poses[at]
+		return {point, pose.lower_arm, pose.hand, pose.elbow}, true
+	}
+	return
+}
+
+// The cubic Hermite curve; its tangents are used as they are, not scaled by the step's time.
+@(private = "file")
+hermite :: proc(start, end, leaving, arriving: [3]f32, share: f32) -> [3]f32 {
+	square := share * share
+	cube := square * share
+	return (2 * cube - 3 * square + 1) * start + (3 * square - 2 * cube) * end + (cube - 2 * square + share) * leaving + (cube - square) * arriving
+}
+
+// Every number blended, then the three axes made unit length again, not square to each other.
+@(private = "file")
+blend_matrices :: proc(start, end: matrix[4, 4]f32, share: f32) -> matrix[4, 4]f32 {
+	blended: matrix[4, 4]f32
+	for column in 0 ..< 4 do blended[column] = linalg.lerp(start[column], end[column], share)
+	for axis in 0 ..< 3 do blended[axis].xyz = linalg.normalize0(blended[axis].xyz)
+	return blended
+}
+
+// The step on by elapsed s; at its end, the next step, or the hand back on the wheel unless the step holds.
+@(private = "file")
+advance_step :: proc(moves: ^Hand_Moves, elapsed, length: f32) {
+	if moves.progress < 1 {
+		moves.progress += elapsed / length
+		return
+	}
+	switch moves.state {
+	case .Playing:
+		moves.progress = 0
+		begin_step(moves)
+	case .Last_Step:
+		if moves.steps[moves.current].held do return
+		moves.state, moves.goal, moves.progress = .On_Wheel, .None, 0
+	case .On_Wheel:
+	}
+}
+
+// The step at current begins, unless the one there holds. A step that replaced the last one in place turns its
+// progress about, so the hand goes back from where it is.
+@(private = "file")
+begin_step :: proc(moves: ^Hand_Moves) {
+	if moves.steps[moves.current].held do return
+	switch moves.state {
+	case .Last_Step:
+		moves.progress = 1 - moves.progress
+	case .Playing:
+		moves.current = (moves.current + 1) % HAND_STEPS
+	case .On_Wheel:
+	}
+	moves.wheel_at_start = moves.wheel
+	moves.state = moves.current == moves.last ? .Last_Step : .Playing
+}
+
+@(private = "file")
+begin_unless_playing :: proc(moves: ^Hand_Moves) {
+	if moves.state != .Playing do begin_step(moves)
+}
+
+@(private = "file")
+queue_steps :: proc(moves: ^Hand_Moves, steps: ..Hand_Step) {
+	for step in steps {
+		moves.last = (moves.last + 1) % HAND_STEPS
+		moves.steps[moves.last] = step
+	}
+}
+
+// The chain goes to goal now: the next step queued takes the last one's place.
+@(private = "file")
+retarget_chain :: proc(moves: ^Hand_Moves, goal: Hand_Goal) {
+	moves.goal = goal
+	moves.last = (moves.last + HAND_STEPS - 1) % HAND_STEPS
+}
+
+// The held pull ends; a lever still pulled is taken again on the next frame.
+@(private = "file")
+leave_handbrake :: proc(moves: ^Hand_Moves) {
+	moves.steps[moves.last].held = false
+	moves.handbrake = 0
+}
+
+// The hand to the gear lever, a push and back to the wheel; from the handbrake, by the lever. While a chain plays, its
+// return is dropped for another push; while the last step plays, it turns back to the lever from where it is.
+@(private = "file")
+request_shift :: proc(moves: ^Hand_Moves) {
+	if moves.goal == .Handbrake {
+		leave_handbrake(moves)
+		retarget_chain(moves, .Gear)
+		queue_steps(moves, {curve = .Handbrake_To_Handbrake_Pulled, reversed = true}, {curve = .Gear_To_Handbrake, reversed = true}, {curve = .Gear_To_Gear_Pushed}, {curve = .Gear_To_Gear_Pushed, reversed = true}, {curve = .Wheel_To_Gear, reversed = true})
+		begin_unless_playing(moves)
+		return
+	}
+	retarget_chain(moves, .Gear)
+	waiting := moves.state != .Playing
+	if waiting do queue_steps(moves, {curve = .Wheel_To_Gear})
+	queue_steps(moves, {curve = .Gear_To_Gear_Pushed}, {curve = .Gear_To_Gear_Pushed, reversed = true}, {curve = .Wheel_To_Gear, reversed = true})
+	if waiting do begin_step(moves)
+}
+
+// A car with no gear lever points: the fingers mime the shift on the wheel, once the handbrake is let go.
+@(private = "file")
+request_mime :: proc(moves: ^Hand_Moves) {
+	if moves.goal == .Handbrake {
+		leave_handbrake(moves)
+		retarget_chain(moves, .Gear)
+		queue_steps(moves, {curve = .Handbrake_To_Handbrake_Pulled, reversed = true}, {curve = .Wheel_To_Handbrake, reversed = true})
+	} else {
+		retarget_chain(moves, .Gear)
+	}
+	queue_steps(moves, {curve = .Wheel_Gear}, {curve = .Wheel_Gear, reversed = true})
+	begin_unless_playing(moves)
+}
+
+// A change of the lever's value: pulled, the hand to the handbrake (from the gear lever while a shift plays) and held
+// there; let go, back to the wheel. A request that cannot act now acts on a later frame.
+@(private = "file")
+request_handbrake :: proc(moves: ^Hand_Moves, value: f32, has_gear: bool) {
+	if value == moves.handbrake do return
+	if value == 0 {
+		if moves.goal != .Handbrake do return
+		moves.steps[moves.last].held = false
+		retarget_chain(moves, .Handbrake)
+		queue_steps(moves, {curve = .Handbrake_To_Handbrake_Pulled, reversed = true}, {curve = .Wheel_To_Handbrake, reversed = true})
+	} else if moves.goal == .Gear {
+		if !has_gear do return
+		retarget_chain(moves, .Handbrake)
+		queue_steps(moves, {curve = .Gear_To_Handbrake}, {curve = .Handbrake_To_Handbrake_Pulled, held = true})
+	} else {
+		if moves.state != .On_Wheel && moves.steps[moves.last].held do return
+		retarget_chain(moves, .Handbrake)
+		queue_steps(moves, {curve = .Wheel_To_Handbrake}, {curve = .Handbrake_To_Handbrake_Pulled, held = true})
+	}
+	begin_unless_playing(moves)
+	moves.handbrake = value
 }
