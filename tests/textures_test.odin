@@ -26,7 +26,7 @@ textures_copy_every_dds_and_nothing_else :: proc(test: ^testing.T) {
 	put_file(test, fmt.tprintf("%s/Textures/notes.txt", game), "notes")
 	put_file(test, fmt.tprintf("%s/outside.dds", root), "outside")
 	linked := os.symlink(fmt.tprintf("%s/outside.dds", root), fmt.tprintf("%s/SGS/textures/link.dds", game)) == nil
-	when ODIN_OS != .Windows do testing.expect(test, linked) // Windows makes links only with the symlink privilege
+	testing.expect(test, linked || ODIN_OS == .Windows) // Windows makes links only with the symlink privilege
 	archive := build_zip(
 		{
 			stored("track-1_O_textures/dry/new/Road.dds", transmute([]u8)string("road")),
