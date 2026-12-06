@@ -26,3 +26,4 @@ jobs:
       - run: ./download-deps.sh
       - run: ./build.sh
       - run: odin test tests -vet -strict-style -linker:lld -out:build/tests.exe
+      - run: odin run tests/unicorn_process -vet -strict-style -linker:lld -out:build/unicorn_process.exe
