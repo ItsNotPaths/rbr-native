@@ -1,5 +1,5 @@
 #!/bin/sh
-# Builds the vendored libraries and gravlparty's world, then rbr-import, rbr-levelgen and the demo into build/. Run
+# Builds the vendored libraries and gravlparty's world, then rbr-import, rbr-levelgen, the game and drive-compare into build/. Run
 # download-deps.sh first (copy-gravlparty.sh for a gravlparty not yet pushed).
 set -eu
 cd "$(dirname "$0")"
@@ -11,7 +11,7 @@ ninja -C vendor/unicorn/build >/dev/null
 mkdir -p build
 odin build src/import_command -out:build/rbr-import -vet -strict-style
 odin build src/test_ground -out:build/rbr-levelgen -vet -strict-style
-odin build src/demo -out:build/demo -vet -strict-style
+odin build src/front_end -out:build/rbr -vet -strict-style
 odin build src/drive_compare -out:build/drive-compare -vet -strict-style
 odin check src/host -no-entry-point -vet -strict-style
-echo build/rbr-import build/rbr-levelgen build/demo build/drive-compare
+echo build/rbr-import build/rbr-levelgen build/rbr build/drive-compare

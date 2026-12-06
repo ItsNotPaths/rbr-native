@@ -1,4 +1,4 @@
-package demo
+package front_end
 
 import "core:math/linalg"
 import rl "vendor:raylib"

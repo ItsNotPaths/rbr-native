@@ -1,4 +1,4 @@
-package demo
+package front_end
 
 import "core:encoding/endian"
 import "core:fmt"
@@ -11,11 +11,11 @@ import "core:time"
 import host "../host"
 import sim "../../vendor/gravlparty/sim/rbr"
 
-// A drive as the demo ran it: what it started from, then each frame's time and controls, so a replay steps the
+// A drive as the game ran it: what it started from, then each frame's time and controls, so a replay steps the
 // same sim through the same steps. Binary after the header; good for the build that wrote it only.
 DRIVE_SIGN :: "rbr-drive 2"
-DRIVE_FOLDER :: "build/drives"
-VOID_DEPTH :: 1.0 // m the body's centre may sit under the ground before the demo says so
+DRIVE_FOLDER :: "drives"
+VOID_DEPTH :: 1.0 // m the body's centre may sit under the ground before the game says so
 
 Drive_Record :: enum u8 {
 	Frame, // then the frame time and the controls
@@ -28,10 +28,12 @@ Drive_Recorder :: struct {
 	warned: bool, // the void warning, once a drive
 }
 
-start_recording :: proc(setup: host.Session_Setup) -> (recorder: Drive_Recorder) {
-	error := os.make_directory_all(DRIVE_FOLDER)
+// Into <data folder>/drives, one file a run.
+start_recording :: proc(setup: host.Session_Setup, data_folder: string) -> (recorder: Drive_Recorder) {
+	folder := fmt.tprintf("%s/%s", data_folder, DRIVE_FOLDER)
+	error := os.make_directory_all(folder)
 	if error != nil && error != os.General_Error.Exist do return
-	recorder.path = fmt.aprintf("%s/%d.drive", DRIVE_FOLDER, time.to_unix_seconds(time.now()))
+	recorder.path = fmt.aprintf("%s/%d.drive", folder, time.to_unix_seconds(time.now()))
 	file, open_error := os.open(recorder.path, {.Write, .Create, .Trunc}, os.Permissions_Default_File)
 	if open_error != nil {
 		fmt.eprintfln("drive: %s will not open, not recording", recorder.path)

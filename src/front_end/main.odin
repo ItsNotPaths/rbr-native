@@ -1,6 +1,7 @@
-// Local raylib demo: one car from rbr-import's output on a stage, or on a flat gravel area without one.
-// usage: demo <assets folder> [car] [surface] [stage], or demo --replay <drive file>
-package demo
+// The game: imports the player's RBR folder into the data folder on first run, then drives one car on a stage, or on
+// a flat gravel area without one.
+// usage: rbr [car] [surface] [stage], rbr --assets <folder> [car] [surface] [stage], or rbr --replay <drive file>
+package front_end
 
 import "core:fmt"
 import "core:math"
@@ -11,6 +12,7 @@ import "core:time"
 import rl "vendor:raylib"
 import rlgl "vendor:raylib/rlgl"
 import host "../host"
+import install "../install"
 import sim "../../vendor/gravlparty/sim/rbr"
 
 // The chase camera, on a circle round the car where the right stick points: down is behind, up in front, right on
@@ -22,46 +24,74 @@ ORBIT_DEADZONE :: 0.3
 // raylib's built-in list lacks this pad; the layout is the xpad driver's
 XPAD_MAPPING :: "030000006f0e00004c02000001010000,PDP Victrix Pro BFG,a:b0,b:b1,x:b2,y:b3,leftshoulder:b4,rightshoulder:b5,back:b6,start:b7,guide:b8,leftstick:b9,rightstick:b10,leftx:a0,lefty:a1,lefttrigger:a2,rightx:a3,righty:a4,righttrigger:a5,dpup:h0.1,dpright:h0.2,dpdown:h0.4,dpleft:h0.8,platform:Linux,"
 
+USAGE :: "usage: rbr [car] [surface] [stage, or a level .glb], rbr --assets <folder> [car] [surface] [stage], or rbr --replay <drive file>"
+
 main :: proc() {
-	if len(os.args) == 3 && os.args[1] == "--replay" {
-		replay_drive(os.args[2])
+	arguments := os.args[1:]
+	if len(arguments) == 2 && arguments[0] == "--replay" {
+		replay_drive(arguments[1])
 		return
 	}
-	if len(os.args) < 2 {
-		fmt.eprintln("usage: demo <assets folder> [car] [surface] [stage, or a level .glb], or demo --replay <drive file>")
-		os.exit(2)
+	data_folder, found := install.data_folder()
+	if !found do exit_with("no user data folder on this machine")
+	if len(arguments) > 0 && arguments[0] == "--assets" {
+		if len(arguments) < 2 do exit_with(USAGE)
+		setup, surface := setup_or_exit(arguments[1], arguments[2:])
+		open_window()
+		defer rl.CloseWindow()
+		drive(setup, surface, data_folder)
+		return
 	}
-	surface := len(os.args) > 3 ? os.args[3] : "gravel"
+	setup, surface := setup_or_exit(install.assets_folder(data_folder), arguments)
+	open_window()
+	defer rl.CloseWindow()
+	if install_screen(data_folder) do drive(setup, surface, data_folder)
+}
+
+// The car, its surface and the stage from the arguments after the assets: c_xsara on gravel on the flat area unless named.
+setup_or_exit :: proc(assets: string, arguments: []string) -> (setup: host.Session_Setup, surface: string) {
+	if len(arguments) > 3 do exit_with(USAGE)
+	surface = len(arguments) > 1 ? arguments[1] : "gravel"
 	tyre, known := surface_tyre(surface)
-	if !known {
-		fmt.eprintfln("no surface %s: gravel, tarmac or snow", surface)
-		os.exit(2)
-	}
-	setup := host.Session_Setup{os.args[1], len(os.args) > 2 ? os.args[2] : "c_xsara", tyre, nil}
-	if len(os.args) > 4 do setup.stage = os.args[4]
+	if !known do exit_with(fmt.tprintf("no surface %s: gravel, tarmac or snow", surface))
+	setup = host.Session_Setup{assets, len(arguments) > 0 ? arguments[0] : "c_xsara", tyre, nil}
+	if len(arguments) > 2 do setup.stage = arguments[2]
+	return
+}
+
+open_window :: proc() {
+	rl.SetConfigFlags({.MSAA_4X_HINT, .WINDOW_RESIZABLE})
+	rl.InitWindow(1280, 720, "rbr-native")
+	rl.SetTargetFPS(120)
+	rl.SetGamepadMappings(XPAD_MAPPING)
+}
+
+exit_with :: proc(problem: string) -> ! {
+	fmt.eprintln(problem)
+	os.exit(2)
+}
+
+// Until the window closes: the session's car under the player's controls, drawn.
+drive :: proc(setup: host.Session_Setup, surface: string, data_folder: string) {
 	session := start_or_exit(setup)
 	world := session.world
 	local := host.local_car(session) // its seat stays put through a restart
 	car := local.car
 	on_stage := host.on_stage(setup)
-	recorder := start_recording(setup)
+	stage, _ := setup.stage.?
+	recorder := start_recording(setup, data_folder)
 
-	rl.SetConfigFlags({.MSAA_4X_HINT, .WINDOW_RESIZABLE})
-	rl.InitWindow(1280, 720, "rb-rowser demo")
-	defer rl.CloseWindow()
-	rl.SetTargetFPS(120)
-	rl.SetGamepadMappings(XPAD_MAPPING)
 	camera := rl.Camera3D{up = {0, 1, 0}, fovy = 60, projection = .PERSPECTIVE}
 	rlgl.SetClipPlanes(0.3, 8000) // the far landscape lies kilometres out
 	ground := ground_mesh(world.level)
 	ground_material := rl.LoadMaterialDefault()
 	drawing := make_drawing()
 	models: Stage_Models
-	gltf_level := on_stage && host.is_gltf_level(os.args[4])
+	gltf_level := on_stage && host.is_gltf_level(stage)
 	if gltf_level {
-		models = load_level_models(os.args[4], drawing)
+		models = load_level_models(stage, drawing)
 	} else if on_stage {
-		models = load_stage_models(fmt.tprintf("%s/stages/%s", os.args[1], os.args[4]), drawing)
+		models = load_stage_models(fmt.tprintf("%s/stages/%s", setup.assets, stage), drawing)
 	}
 	car_model, has_car_model := load_car_model(fmt.tprintf("%s/cars/%s/model.glb", setup.assets, setup.car), surface, drawing)
 	show_collision := !on_stage
@@ -210,7 +240,7 @@ restart_or_exit :: proc(session: ^host.Session) {
 	}
 }
 
-// The tyre the demo puts on for a car file's surface.
+// The tyre the game puts on for a car file's surface.
 surface_tyre :: proc(surface: string) -> (tyre: sim.Tyre_Type, known: bool) {
 	switch surface {
 	case "gravel":

@@ -1,4 +1,4 @@
-package demo
+package front_end
 
 import rl "vendor:raylib"
 import rlgl "vendor:raylib/rlgl"

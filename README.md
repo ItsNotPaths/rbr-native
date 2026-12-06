@@ -1,7 +1,7 @@
 # rbr-native
 
 Richard Burns Rally (PC, 2004) as a native game, on gravlparty's RBR step and world. Bring your own copy of the
-game. Today it is the raylib demo: one car on a stage or a test ground.
+game. Today `rbr` imports it on first run, then drives one car on a stage or a test ground.
 
 This repo is the host: the importer, files and loading, drawing, input, cameras and the rules. The step lives in
 gravlparty (`sim/rbr/`), which is vendored and never edited here. The line between them is in gravlparty's
@@ -21,7 +21,8 @@ Every package is under `src/`:
 - `test_ground/`: `rbr-levelgen <out.glb>`, a test ground as one standard glb level.
 - `scene/`: the frame scene types of `docs/scene.md`, the standard for assets, levels and drawing.
 - `host/`: the session, the fixed tick loop and the rules that answer the step; no window.
-- `demo/`: the raylib demo, on host/.
+- `install/`: the data folder, and the player's RBR folder imported into it on a worker thread, whole or not at all.
+- `front_end/`: `rbr`, the game: the install screen, then driving, on host/ and raylib.
 - `drive_compare/`: `drive-compare record|compare <out>`, scripted drives recorded and compared after a change to
   the step.
 
@@ -32,14 +33,18 @@ Tools from `mise.toml` (Odin, Zig, cmake, ninja), plus git and a C compiler.
 ```
 ./download-deps.sh     # vendor/: forms, Unicorn 2.1.4 trimmed to x86, and gravlparty's world and RBR's step at their pins
 ./copy-gravlparty.sh   # or vendor/gravlparty from ../gravlparty at its last commit, between pushes
-./build.sh             # the vendored libraries, then build/rbr-import, build/rbr-levelgen and build/demo
+./build.sh             # the vendored libraries, then build/rbr-import, build/rbr-levelgen, build/rbr and build/drive-compare
 odin test tests -vet -strict-style -out:build/tests.bin   # some tests read the game from game/
 build/rbr-import <game> <out>
-build/demo <out> [car] [surface] [stage, or a level .glb]
-build/demo --replay <drive file>
+build/rbr [car] [surface] [stage, or a level .glb]            # imports into the data folder first if it must
+build/rbr --assets <out> [car] [surface] [stage, or a level .glb]
+build/rbr --replay <drive file>
 ```
 
-Recorded demo drives go in `build/drives`, drive-compare's records in `build/drive_records`.
+The data folder is `%LOCALAPPDATA%\rbr-native` on Windows, `$XDG_DATA_HOME/rbr-native` (or
+`~/.local/share/rbr-native`) on Linux. It holds `assets/` (stamped with the dataset version; another stamp imports
+again), `game_folder`, `import.log` and the recorded drives in `drives/`. drive-compare's records go in
+`build/drive_records`.
 
 ## Data
 

@@ -1,4 +1,4 @@
-package demo
+package front_end
 
 import "core:encoding/json"
 import "core:fmt"
@@ -197,7 +197,7 @@ load_level_models :: proc(glb_path: string, drawing: Drawing) -> (models: Stage_
 	nodes := make([dynamic]Prop_Models)
 	stack := make([dynamic]Placed_Node, context.temp_allocator)
 	for root in parsed.scenes[parsed.scene.? or_else 0].nodes do append(&stack, Placed_Node{root, 1})
-	// the loader refused any glb whose nodes loop or are out of range before the demo draws it
+	// the loader refused any glb whose nodes loop or are out of range before the game draws it
 	for len(stack) > 0 {
 		placed := pop(&stack)
 		node := parsed.nodes[placed.node]
@@ -342,7 +342,7 @@ load_texture :: proc(loading: ^Loading, parsed: gltf.Read_Gltf, texture: int, gl
 	return loaded
 }
 
-// glTF's column major matrix as raylib's; the demo draws in glTF's frame.
+// glTF's column major matrix as raylib's; the game draws in glTF's frame.
 screen_transform :: proc(columns: [16]f32) -> (transform: rl.Matrix) {
 	for column in 0 ..< 4 do for row in 0 ..< 4 do transform[row, column] = columns[4 * column + row]
 	return
