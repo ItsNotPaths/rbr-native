@@ -37,6 +37,10 @@ Hinge_Drive :: struct {
 Mount_Drive :: struct {
 	part: sim.Mounted_Part, // moved by its mount's wobble; gone when it falls off
 }
+// Turned about its own z by the car's steering wheel angle.
+Steering_Wheel_Drive :: struct {
+	sense: f32, // 1 or -1, so a right turn turns it clockwise to the driver
+}
 // A suspension link kept where its parent puts it, turned to point at its target dummy: an arm on the hub at a
 // point on the body, a strut on the body at a point on the hub.
 Link_Drive :: struct {
@@ -50,7 +54,10 @@ Car_Node_Drive :: union #no_nil {
 	Hinge_Drive,
 	Mount_Drive,
 	Link_Drive,
+	Steering_Wheel_Drive,
 }
+
+STEERING_WHEEL_NODES := [?]string{"i_steeringwheel", "e_steeringwheel"}
 
 HINGE_NODES := [sim.Hinged_Part]string {
 	.Door_Left  = "e_door_l",
@@ -78,6 +85,7 @@ Car_Model_Node :: struct {
 	children: []int,
 	items:    []Draw_Item,
 	shown:    bool, // a hidden node hides its children
+	interior: bool, // its meshes are drawn by the cockpit cameras only, the others' by the rest only
 	drive:    Car_Node_Drive,
 	dents:    []Item_Dent,
 	bind:     matrix[4, 4]f32, // in the car root's frame, as the file places it
@@ -116,6 +124,10 @@ load_car_model :: proc(path, surface: string, drawing: Drawing) -> (model: Car_M
 		item.shown = true
 		if visibility, has := node.extensions.visibility.?; has do item.shown = visibility.visible
 		if set_surface, has := node.extras.rbr.surface.?; has do item.shown = set_surface == surface
+		if view, has := node.extras.rbr.view.?; has && view == "interior" {
+			item.interior = true
+			item.shown = true // hidden in the file for viewers that know no cameras
+		}
 		item.drive = node_drive(node.name)
 		mesh := node.mesh.? or_continue
 		items := make([dynamic]Draw_Item)
@@ -133,6 +145,7 @@ load_car_model :: proc(path, surface: string, drawing: Drawing) -> (model: Car_M
 	model.placed = make([]bool, len(model.nodes))
 	bind_node(&model, model.root, 1)
 	find_links(&model, parsed)
+	find_steering_wheels(&model, parsed)
 	return model, true
 }
 
@@ -155,6 +168,18 @@ find_links :: proc(model: ^Car_Model, parsed: gltf.Read_Gltf) {
 			target, found := by_name[fmt.tprintf("Point_%s", node.name)]
 			if found do model.nodes[index].drive = Link_Drive{target, part == "e_wheelsusp_"}
 		}
+	}
+}
+
+// The car's forward is glTF's +Z: a turn about an axis along it looks clockwise from behind.
+@(private = "file")
+find_steering_wheels :: proc(model: ^Car_Model, parsed: gltf.Read_Gltf) {
+	for node, index in parsed.nodes {
+		if !slice.contains(STEERING_WHEEL_NODES[:], node.name) do continue
+		bind := model.nodes[index].bind
+		sense: f32 = linalg.dot(bind[2].xyz, [3]f32{0, 0, 1}) > 0 ? 1 : -1
+		if linalg.determinant(bind) < 0 do sense = -sense
+		model.nodes[index].drive = Steering_Wheel_Drive{sense}
 	}
 }
 
@@ -202,8 +227,9 @@ node_drive :: proc(name: string) -> Car_Node_Drive {
 	return Follows_Parent{}
 }
 
-// The vehicle frame at the body's pose less the centre of gravity; opaque parts first, then glass.
-draw_car_model :: proc(model: ^Car_Model, drawing: ^Drawing, seat: ^sim.Car_Seat, placement: dataset.Car_Placement, dents: [256]f32, link: sim.World_Link) {
+// The vehicle frame at the body's pose less the centre of gravity; opaque parts first, then glass. The cockpit draws
+// the interior meshes, every other view the rest.
+draw_car_model :: proc(model: ^Car_Model, drawing: ^Drawing, seat: ^sim.Car_Seat, placement: dataset.Car_Placement, dents: [256]f32, link: sim.World_Link, cockpit: bool) {
 	car, state := seat.car, seat.state
 	update_dents(model, dents)
 	set_brightness(drawing, CAR_BRIGHTNESS)
@@ -223,7 +249,7 @@ draw_car_model :: proc(model: ^Car_Model, drawing: ^Drawing, seat: ^sim.Car_Seat
 	}
 	for blended in ([2]bool{false, true}) {
 		for node, index in model.nodes {
-			if !model.placed[index] || len(node.items) == 0 do continue
+			if !model.placed[index] || len(node.items) == 0 || node.interior != cockpit do continue
 			world := model.worlds[index]
 			// glTF turns a mirroring node's faces round; raylib does not
 			mirrored := linalg.determinant(world) < 0
@@ -301,6 +327,9 @@ place_car_node :: proc(placing: ^Car_Placing, index: int, parent_world: matrix[4
 			position, orientation := sim.hinge_pose(hinge, swing)
 			world = thrown(placing, prop, position, orientation) * world
 		}
+	case Steering_Wheel_Drive:
+		angle := sim.steering_wheel_angle(placing.seat.car.steering, placing.seat.state.steering)
+		world = parent_world * node.local * linalg.matrix4_rotate(angle * drive.sense, [3]f32{0, 0, 1})
 	case Mount_Drive:
 		mount := placing.seat.state.mounts[drive.part]
 		world = with_car(placing, linalg.matrix4_translate(mount.offset)) * parent_world * node.local

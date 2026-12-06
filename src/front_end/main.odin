@@ -13,15 +13,15 @@ import "core:os"
 import "core:time"
 import rl "vendor:raylib"
 import rlgl "vendor:raylib/rlgl"
+import camera "../camera"
+import dataset_loader "../dataset_loader"
 import host "../host"
 import install "../install"
 import sim "../../vendor/gravlparty/sim/rbr"
 
-// The chase camera, on a circle round the car where the right stick points: down is behind, up in front, right on
-// the car's right; let go, it is behind again.
-CAMERA_DISTANCE :: 7.4 // m
-CAMERA_PITCH :: f32(0.34) // rad above the car's height
-ORBIT_DEADZONE :: 0.3
+WORLD_NEAR :: 0.3 // m, under a cockpit
+WORLD_FAR :: 8000 // m, the far landscape lies kilometres out
+COCKPIT_FAR :: 10 // m
 
 // raylib's built-in list lacks this pad; the layout is the xpad driver's
 XPAD_MAPPING :: "030000006f0e00004c02000001010000,PDP Victrix Pro BFG,a:b0,b:b1,x:b2,y:b3,leftshoulder:b4,rightshoulder:b5,back:b6,start:b7,guide:b8,leftstick:b9,rightstick:b10,leftx:a0,lefty:a1,lefttrigger:a2,rightx:a3,righty:a4,righttrigger:a5,dpup:h0.1,dpright:h0.2,dpdown:h0.4,dpleft:h0.8,platform:Linux,"
@@ -122,8 +122,10 @@ drive :: proc(setup: host.Session_Setup, surface: string, data_folder: string) {
 	stage, _ := setup.stage.?
 	recorder := start_recording(setup, data_folder)
 
-	camera := rl.Camera3D{up = {0, 1, 0}, fovy = 60, projection = .PERSPECTIVE}
-	rlgl.SetClipPlanes(0.3, 8000) // the far landscape lies kilometres out
+	car_cameras, cameras_error := dataset_loader.load_car_cameras(fmt.tprintf("%s/cars/%s/cameras.forms", setup.assets, setup.car))
+	if cameras_error.problem != "" do exit_with(cameras_error.problem)
+	mode := camera.Mode.Dashboard // the original's first
+	screen_camera := rl.Camera3D{projection = .PERSPECTIVE}
 	ground := ground_mesh(world.level)
 	ground_material := rl.LoadMaterialDefault()
 	drawing := make_drawing()
@@ -161,7 +163,8 @@ drive :: proc(setup: host.Session_Setup, surface: string, data_folder: string) {
 		if rl.IsKeyPressed(.C) do show_collision = !show_collision
 		if rl.IsKeyPressed(.T) do diagnostics.shown = !diagnostics.shown
 		if rl.IsKeyPressed(.B) do show_brake_walls = !show_brake_walls
-		if rl.IsKeyPressed(.F) do free_camera = nil if flying else free_camera_from(camera)
+		if rl.IsKeyPressed(.F) do free_camera = nil if flying else free_camera_from(screen_camera)
+		if rl.IsKeyPressed(.V) || pad_button_pressed(pad, .RIGHT_FACE_UP) do mode = camera.next_mode(mode)
 		if rl.IsKeyPressed(.H) do strike(session)
 		if replay, running := crash.?; running do crash = advance_crash(replay, frame_time)
 		if rl.IsKeyPressed(.X) && gltf_level {
@@ -176,18 +179,27 @@ drive :: proc(setup: host.Session_Setup, surface: string, data_folder: string) {
 
 		body := state.body
 		forward := linalg.quaternion_mul_vector3(body.orientation, [3]f32{0, -1, 0})
-		if free, free_flying := &free_camera.?; free_flying {
+		pose := camera.Car_Pose{body, session.placement.centre_of_gravity, session.passengers[session.seat].head_position}
+		view := camera.car_view(mode, car_cameras, pose, look_stick(pad))
+		free, free_flying := &free_camera.?
+		if free_flying {
 			update_free_camera(free, frame_time)
-			free_camera_view(free^, &camera)
+			view = {near = WORLD_NEAR, field_of_view = camera.CHASE_FIELD_OF_VIEW}
+			screen_camera.up = {0, 1, 0}
+			free_camera_view(free^, &screen_camera)
 		} else {
-			camera.target = screen(body.position)
-			camera.position = screen(body.position + orbit_offset(orbit_yaw(pad), forward))
+			screen_camera.position = screen(view.eye)
+			screen_camera.target = screen(view.eye + view.forward)
+			screen_camera.up = screen(view.up)
 		}
+		screen_camera.fovy = math.to_degrees(view.field_of_view)
+		cockpit := view.cockpit && has_car_model && !show_collision
 
 		draw_start := time.tick_now()
 		rl.BeginDrawing()
 		rl.ClearBackground({150, 180, 210, 255})
-		rl.BeginMode3D(camera)
+		rlgl.SetClipPlanes(cockpit ? WORLD_NEAR : f64(view.near), WORLD_FAR)
+		rl.BeginMode3D(screen_camera)
 		if show_collision {
 			rlgl.DisableBackfaceCulling()
 			rl.DrawMesh(ground, ground_material, rl.Matrix(1))
@@ -196,15 +208,22 @@ drive :: proc(setup: host.Session_Setup, surface: string, data_folder: string) {
 			draw_props(world, body.position)
 			draw_triggers(world.level, body.position)
 		} else {
-			draw_stage_models(&models, &drawing, camera, prop_moves(session), lost_props(session))
+			draw_stage_models(&models, &drawing, screen_camera, prop_moves(session), lost_props(session))
 		}
 		if show_collision || !has_car_model {
 			draw_car(car, local.tyre, state^)
-		} else {
-			draw_car_model(&car_model, &drawing, local, session.placement, session.seen[session.seat].dents, world.world)
+		} else if !cockpit {
+			draw_car_model(&car_model, &drawing, local, session.placement, session.seen[session.seat].dents, world.world, false)
 		}
 		if show_brake_walls do draw_brake_walls(brake_walls, ground_material)
 		rl.EndMode3D()
+		// the world never pokes into the cockpit, and each gets its own depth range
+		if cockpit && clear_depth(drawing) {
+			rlgl.SetClipPlanes(f64(view.near), COCKPIT_FAR)
+			rl.BeginMode3D(screen_camera)
+			draw_car_model(&car_model, &drawing, local, session.placement, session.seen[session.seat].dents, world.world, true)
+			rl.EndMode3D()
+		}
 		speed := linalg.dot(body.velocity, forward) * 3.6
 		rpm := state.drivetrain.speeds[.Engine] * 30 / math.PI
 		draw_columns({fmt.ctprintf("%.0f km/h", speed), fmt.ctprintf("%.0f rpm", rpm), fmt.ctprintf("%v", gear_text(state.drivetrain.gear))}, {170, 170, 70}, 20, 20, 30)
@@ -213,7 +232,7 @@ drive :: proc(setup: host.Session_Setup, surface: string, data_folder: string) {
 			draw_columns({fmt.ctprintf("%.0f m from the start", along), fmt.ctprintf("%s", surface_text(world.level, body.position))}, {260, 420}, 20, 90, 22)
 			if show_brake_walls do rl.DrawText(fmt.ctprintf("bounds: walls orange, penetration magenta, others grey (%d drawn, %d off the ground)", brake_walls.drawn, brake_walls.unplaced), 20, 118, 18, rl.BLACK)
 		}
-		rl.DrawText("press any pad button to use the pad   stick/arrows steer  RT/W throttle  LT/S brake  LB RB/Q E shift  A/shift clutch  B/space handbrake  R reset  H hit  right stick look round  C collision  X crash test (test ground)  T timing  B brake walls  F free camera (WASD QE, shift fast, right mouse look; the pad still drives)", 20, 60, 18, rl.DARKGRAY)
+		rl.DrawText("press any pad button to use the pad   stick/arrows steer  RT/W throttle  LT/S brake  LB RB/Q E shift  A/shift clutch  B/space handbrake  R reset  H hit  V/Y camera  right stick look round  C collision  X crash test (test ground)  T timing  B brake walls  F free camera (WASD QE, shift fast, right mouse look; the pad still drives)", 20, 60, 18, rl.DARKGRAY)
 		if replay, running := crash.?; running do rl.DrawText(fmt.ctprintf("crash test at 50 mph, 45 degrees to the wall: %.1f of %.0f s", replay.time, CRASH_RUN_TIME), 20, 150, 26, rl.MAROON)
 		if diagnostics.shown do draw_diagnostics(&diagnostics)
 		timing.draw_cost = seconds_since(draw_start)
@@ -223,21 +242,16 @@ drive :: proc(setup: host.Session_Setup, surface: string, data_folder: string) {
 	}
 }
 
-// rad round the car from behind it, where the right stick points; 0 at rest
-orbit_yaw :: proc(pad: Maybe(i32)) -> f32 {
+// The right stick, x right and y down; at rest without a pad.
+look_stick :: proc(pad: Maybe(i32)) -> [2]f32 {
 	slot, chosen := pad.?
 	if !chosen do return 0
-	across, down := rl.GetGamepadAxisMovement(slot, .RIGHT_X), rl.GetGamepadAxisMovement(slot, .RIGHT_Y)
-	if across * across + down * down < ORBIT_DEADZONE * ORBIT_DEADZONE do return 0
-	return math.atan2(across, down)
+	return {rl.GetGamepadAxisMovement(slot, .RIGHT_X), rl.GetGamepadAxisMovement(slot, .RIGHT_Y)}
 }
 
-// Where the camera sits from the car, sim frame: behind it along the ground, turned round it by the yaw.
-orbit_offset :: proc(yaw: f32, forward: [3]f32) -> [3]f32 {
-	behind := -linalg.normalize(forward.xy)
-	sine, cosine := math.sin(yaw), math.cos(yaw)
-	turned := [2]f32{behind.x * cosine - behind.y * sine, behind.x * sine + behind.y * cosine}
-	return CAMERA_DISTANCE * [3]f32{turned.x * math.cos(CAMERA_PITCH), turned.y * math.cos(CAMERA_PITCH), math.sin(CAMERA_PITCH)}
+pad_button_pressed :: proc(pad: Maybe(i32), button: rl.GamepadButton) -> bool {
+	slot, chosen := pad.?
+	return chosen && rl.IsGamepadButtonPressed(slot, button)
 }
 
 // A hard hit somewhere on the hull, to see damage without a crash; not recorded, so a replay misses it.

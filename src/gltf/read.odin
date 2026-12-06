@@ -100,6 +100,7 @@ Read_Node :: struct {
 	extras:      struct {
 		rbr: struct {
 			surface:   Maybe(string), // the one wheel set a stage's surface shows
+			view:      Maybe(string), // a car mesh's camera: "interior" for the cockpit's, "exterior" for the rest
 			predicate: Maybe(string), // a switched part's state: "on" shows it when its switch is on
 			prop:      Maybe(string), // a level's prop: its body in prop_bodies.forms, its mesh the shape
 			route:     Maybe(Read_Route), // a level's road: its translation animation the spline

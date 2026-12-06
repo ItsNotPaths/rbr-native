@@ -58,6 +58,17 @@ Drawing :: struct {
 	blended:    i32,
 	white:      rl.Texture2D,
 	clear:      rl.Texture2D,
+	gl_clear:   proc "c" (mask: u32), // nil when the driver lacks it
+}
+
+GL_DEPTH_BUFFER_BIT :: 0x100
+
+// The depth buffer alone, after what is already drawn; raylib clears only colour and depth together.
+clear_depth :: proc(drawing: Drawing) -> bool {
+	if drawing.gl_clear == nil do return false
+	rlgl.DrawRenderBatchActive()
+	drawing.gl_clear(GL_DEPTH_BUFFER_BIT)
+	return true
 }
 
 @(private = "file")
@@ -85,6 +96,7 @@ make_drawing :: proc() -> (drawing: Drawing) {
 	drawing.blended = rl.GetShaderLocation(drawing.shader, "blended")
 	drawing.material = rl.LoadMaterialDefault()
 	drawing.material.shader = drawing.shader
+	drawing.gl_clear = auto_cast rlgl.GetProcAddress("glClear")
 	return
 }
 
