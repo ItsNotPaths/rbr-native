@@ -249,6 +249,65 @@ Lamp :: enum {
 	Reverse_Middle_Back,
 }
 
+// sound/engines/<engine>/engine.forms: an engine's recordings, rpm ascending, beside their wavs. Each recording is
+// marked at every cylinder firing; the host plays the engine firing by firing from the marks.
+Engine_Sound :: struct {
+	points: []Engine_Sound_Point,
+}
+Engine_Sound_Point :: struct {
+	rpm:       f32, // the engine speed both were recorded at
+	no_load:   Engine_Recording, // throttle shut
+	full_load: Engine_Recording, // throttle open
+}
+Engine_Recording :: struct {
+	file:  string, // beside engine.forms
+	marks: []f32, // the sample each firing starts at, in the wav's own rate, ascending
+}
+
+// The sound a tyre makes on each kind of surface.
+Tyre_Noise :: enum {
+	Gravel,
+	Tarmac,
+	Snow,
+}
+
+// sound/tyres.forms: the sound of each surface under a tyre, by the name materials.forms gives the surface.
+Tyre_Sound_Table :: struct {
+	sounds: []Named_Tyre_Sound,
+}
+Named_Tyre_Sound :: struct {
+	surface: string,
+	sound:   Tyre_Sound,
+}
+Tyre_Sound :: struct {
+	first:      Tyre_Noise,
+	second:     Tyre_Noise, // blended in over the first: a surface between two kinds
+	blend:      f32, // 0 all first, 1 all second
+	pitch:      f32, // playback rate of both, the same at any speed
+	grit_pitch: f32, // playback rate of the gravel thrown against the wheel arch, before its spread
+}
+
+// sound/car.forms: the files of the car sounds, paths under sound/, and their loudness: a factor on the player's
+// volume, the install's audio.ini and the game's ingame.ini folded in.
+Car_Sounds :: struct {
+	engines:         []Car_Engine_Sound,
+	engine_volume:   f32,
+	rolling:         [Tyre_Noise]string, // loops
+	skidding:        [Tyre_Noise]string, // loops
+	wet:             string, // loop, the water a tyre throws up
+	rumble:          string, // loop, a tyre on loose ground
+	grit:            []string, // gravel against the wheel arch; one at random each hit
+	grit_volume:     f32,
+	turbo:           string, // loop
+	turbo_volume:    f32,
+	blow_off:        string,
+	blow_off_volume: f32,
+}
+Car_Engine_Sound :: struct {
+	car:    string, // cars/<car>
+	engine: string, // sound/engines/<engine>
+}
+
 // Bumped whenever rbr-import's output changes shape; an install stamped with another number imports again.
-DATASET_VERSION :: 7
+DATASET_VERSION :: 8
 DATASET_VERSION_FILE :: "dataset_version"

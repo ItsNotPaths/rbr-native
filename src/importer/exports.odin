@@ -47,6 +47,7 @@ EXPORTS :: [?]Export {
 	{"prop bodies", export_prop_bodies},
 	{"levels", export_levels},
 	{"car physics", export_car_physics},
+	{"sounds", export_sounds},
 }
 
 // The stamp an import gets once every export is written.
