@@ -35,19 +35,13 @@ run_frame :: proc(session: ^Session, controls: sim.Controls, frame_time: f32) {
 	for _ in 0 ..< count do step_session(session, controls)
 }
 
-// One fixed step: the local driver's controls with the latched shift, every seat's order from the rules; the rules
-// answer its events for the next step.
+// One fixed step on the local driver's controls with the latched shift, confirmed: alone, every tick is.
 step_session :: proc(session: ^Session, controls: sim.Controls) -> sim.Events {
-	inputs: [sim.MOST_CARS]sim.Tick_Input
-	for order, seat in session.orders do inputs[seat].order = order
-	inputs[session.seat].controls = controls
-	inputs[session.seat].controls.gear = session.shift
+	seats: Seat_Controls
+	seats[session.seat] = controls
+	seats[session.seat].gear = session.shift
 	session.shift = sim.Keep_Gear{}
-	session.orders = {}
-	events := sim.step(session.world, inputs)
-	fold_seen_damage(session)
-	answer_events(session, events)
-	return events
+	return confirm_tick(session, seats)
 }
 
 // Each seated car's zone hits of the last step into how its body looks.

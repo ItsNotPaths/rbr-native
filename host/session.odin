@@ -59,10 +59,11 @@ Session :: struct {
 	placement:    dataset.Car_Placement, // where the local car's model sits on its body
 	prop_handles: []u32, // by Level.props, the render object that moves with each
 	seen_table:   ^dataset.Seen_Damage_Table,
-	seen:         [sim.MOST_CARS]Seen_Damage, // by seat, how each car's body looks
+	seen:         [sim.MOST_CARS]Seen_Damage, // by seat, how each car's body looks on the shown tick
 	carry:        Frame_Carry,
 	shift:        sim.Gear_Change, // pressed, waiting for the next step to take it
-	orders:       [sim.MOST_CARS]sim.Order, // by seat, the rules' answer to the last step's events, for the next step
+	orders:       [sim.MOST_CARS]sim.Order, // by seat, the rules' answer to the confirmed tick's events, for the next one
+	prediction:   Maybe(Prediction), // none: the shown tick is the confirmed one
 }
 
 // The setup's level in the step and its car in the local seat, at rest at the start. The car is never handed back as
@@ -93,6 +94,7 @@ start_session :: proc(setup: Session_Setup) -> (session: ^Session, problem: stri
 restart_session :: proc(session: ^Session) -> (problem: string) {
 	entry := local_car(session)^ // its seat empties with the world
 	level := session.world.level
+	end_prediction(session)
 	sim.end_sim(session.world)
 	session.carry, session.shift, session.orders = {}, sim.Keep_Gear{}, {}
 	session.seen[session.seat] = rest_seen_damage()
@@ -110,6 +112,7 @@ local_car :: proc(session: ^Session) -> ^sim.Car_Seat {
 }
 
 end_session :: proc(session: ^Session) {
+	end_prediction(session)
 	sim.end_sim(session.world)
 }
 
