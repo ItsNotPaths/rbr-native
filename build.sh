@@ -76,7 +76,7 @@ cmake -S vendor/unicorn -B vendor/unicorn/build -G Ninja -DCMAKE_BUILD_TYPE=Rele
 ninja -C vendor/unicorn/build >/dev/null
 # SDL_GPU on Vulkan alone: no OpenGL, GLES or Direct3D in it
 # shellcheck disable=SC2086
-cmake -S vendor/sdl3 -B vendor/sdl3/build -G Ninja -Wno-dev -DCMAKE_BUILD_TYPE=Release -DSDL_SHARED=OFF -DSDL_STATIC=ON -DSDL_TEST_LIBRARY=OFF \
+cmake -S vendor/sdl3 -B vendor/sdl3/build -G Ninja -DCMAKE_BUILD_TYPE=Release -DSDL_SHARED=OFF -DSDL_STATIC=ON -DSDL_TEST_LIBRARY=OFF \
 	-DSDL_EXAMPLES=OFF -DSDL_OPENGL=OFF -DSDL_OPENGLES=OFF -DSDL_DIRECTX=OFF $compilers >/dev/null
 ninja -C vendor/sdl3/build >/dev/null
 # vendor:sdl3 links SDL3.lib from Odin's own folder on Windows, the DLL's import library: the static one goes over it
