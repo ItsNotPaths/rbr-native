@@ -55,14 +55,25 @@ flat_gravel :: proc() -> sim.Level {
 }
 
 // Returns the last step's report.
+// Drives the car from state on flat gravel in a world of its own, seat 0, then takes the state back; the last step's
+// report.
 drive :: proc(test: ^testing.T, car: ^sim.Car, tyre: sim.Tyre, state: ^sim.Car_State, controls: sim.Controls, seconds: f32) -> (report: sim.Car_Report) {
-	level := flat_gravel()
-	link, started := sim.start_world(car^, level, state.body, context.temp_allocator)
+	world, seated := seat_car(test, car^, tyre, state^)
+	if !seated do return
+	defer sim.end_sim(world, context.temp_allocator)
+	for _ in 0 ..< int(seconds / sim.STEP_TIME) do sim.step(world, {0 = {controls = controls}})
+	entry, _ := &world.seats[0].?
+	state^ = entry.state
+	return entry.report
+}
+
+// Flat gravel in a new world with the car in seat 0, standing as state; end_sim after.
+seat_car :: proc(test: ^testing.T, car: sim.Car, tyre: sim.Tyre, state: sim.Car_State) -> (world: ^sim.Sim, seated: bool) {
+	world = new(sim.Sim, context.temp_allocator)
+	started := sim.start_sim(world, flat_gravel(), context.temp_allocator)
 	testing.expect(test, started)
-	if !started do return
-	defer sim.end_world(link, context.temp_allocator)
-	events: sim.Events
-	for _ in 0 ..< int(seconds / sim.STEP_TIME) do sim.step_car(car^, tyre, level, &link, {.Clutch_Help}, state, controls, sim.STEP_TIME, &events, &report)
+	seated = started && sim.join(world, 0, car, tyre, {.Clutch_Help}, state)
+	testing.expect(test, seated)
 	return
 }
 

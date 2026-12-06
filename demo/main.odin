@@ -41,7 +41,8 @@ main :: proc() {
 	if len(os.args) > 4 do setup.stage = os.args[4]
 	session := start_or_exit(setup)
 	world := session.world
-	car := world.car
+	local := host.local_car(session) // its seat stays put through a restart
+	car := local.car
 	on_stage := host.on_stage(setup)
 	recorder := start_recording(setup)
 
@@ -76,7 +77,7 @@ main :: proc() {
 		frame_time := rl.GetFrameTime()
 		pad = pressed_pad(pad)
 		_, flying := free_camera.?
-		controls := read_controls(pad, !flying, steering, host.filter_speed(world.car_state.body), frame_time)
+		controls := read_controls(pad, !flying, steering, host.filter_speed(local.state.body), frame_time)
 		steering = controls.steering
 		_, crashing := crash.?
 		if crashing do controls = {} // the runs' start is not in the drive: they stay out of it
@@ -85,7 +86,7 @@ main :: proc() {
 		host.run_frame(session, controls, frame_time)
 		watch_for_void(&recorder, session)
 		timing := Frame_Timing{frame_time = frame_time, sim_time = f32(host.session_time(session) - time_before), step_cost = seconds_since(step_start)}
-		state := &world.car_state
+		state := &local.state
 		if rl.IsKeyPressed(.C) do show_collision = !show_collision
 		if rl.IsKeyPressed(.T) do diagnostics.shown = !diagnostics.shown
 		if rl.IsKeyPressed(.B) do show_brake_walls = !show_brake_walls
@@ -93,7 +94,7 @@ main :: proc() {
 		if rl.IsKeyPressed(.H) do strike(car, state)
 		if replay, running := crash.?; running do crash = advance_crash(replay, frame_time)
 		if rl.IsKeyPressed(.X) && gltf_level {
-			crash = nil if crashing else start_crash_run(world)
+			crash = nil if crashing else start_crash_run(local)
 			record_reset(&recorder)
 		}
 		if rl.IsKeyPressed(.R) {
@@ -127,9 +128,9 @@ main :: proc() {
 			draw_stage_models(&models, &drawing, camera, prop_moves(session), lost_props(session))
 		}
 		if show_collision || !has_car_model {
-			draw_car(car, world.tyre, state^)
+			draw_car(car, local.tyre, state^)
 		} else {
-			draw_car_model(&car_model, &drawing, car, session.placement, world.tyre, state^, world.world)
+			draw_car_model(&car_model, &drawing, car, session.placement, local.tyre, state^, world.world)
 		}
 		if show_brake_walls do draw_brake_walls(brake_walls, ground_material)
 		rl.EndMode3D()

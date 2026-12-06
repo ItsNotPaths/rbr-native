@@ -46,50 +46,49 @@ shift_press_shifts_once :: proc(test: ^testing.T) {
 	defer free_all(context.temp_allocator)
 	car, tyre, built := built_xsara(test)
 	if !built do return
-	world := new(sim.Sim, context.temp_allocator)
-	world.car = car^
-	world.tyre = tyre
-	world.assists = {.Clutch_Help}
-	world.level = flat_gravel()
-	world.car_state = sim.rest_car(world.car, .Full, {0, 0, 0.6}, 1)
-	world.car_state.recovery.phase = sim.Driving{}
-	link, started := sim.start_world(world.car, world.level, world.car_state.body, context.temp_allocator)
-	testing.expect(test, started)
-	if !started do return
-	defer sim.end_world(link, context.temp_allocator)
-	world.world = link
+	state := sim.rest_car(car^, .Full, {0, 0, 0.6}, 1)
+	state.recovery.phase = sim.Driving{}
+	world, seated := seat_car(test, car^, tyre, state)
+	if !seated do return
+	defer sim.end_sim(world, context.temp_allocator)
 	session := host.Session{world = world}
+	local := host.local_car(&session)
 	host.run_frame(&session, {gear = sim.Shift_Up{}}, 4 * sim.STEP_TIME)
-	testing.expect_value(test, world.car_state.control.wanted, sim.Gear(sim.Forward_Gear{0}))
+	testing.expect_value(test, local.state.control.wanted, sim.Gear(sim.Forward_Gear{0}))
 	host.run_frame(&session, {gear = sim.Shift_Up{}}, 0.1 * sim.STEP_TIME)
-	testing.expect_value(test, world.car_state.control.wanted, sim.Gear(sim.Forward_Gear{0}))
+	testing.expect_value(test, local.state.control.wanted, sim.Gear(sim.Forward_Gear{0}))
 	host.run_frame(&session, {}, 2 * sim.STEP_TIME)
-	testing.expect_value(test, world.car_state.control.wanted, sim.Gear(sim.Forward_Gear{1}))
+	testing.expect_value(test, local.state.control.wanted, sim.Gear(sim.Forward_Gear{1}))
 }
 
-// Into a wall the rules respawn the car on the next step; into another bound they do nothing.
+// A car into a wall is respawned by the rules on the next step, in its own seat; into another bound, nothing.
 @(test)
 wall_answers_with_a_respawn :: proc(test: ^testing.T) {
 	bounds := [?]sim.Bounds_Quad{{name = "split"}, {name = "wall"}}
-	world := sim.Sim{level = {bounds = bounds[:]}}
-	session := host.Session{world = &world}
+	world := new(sim.Sim)
+	defer free(world)
+	world.level.bounds = bounds[:]
+	session := host.Session{world = world}
 	events := sim.Events{count = 1}
-	events.list[0] = sim.Bounds_Entered{quad = 0}
+	events.list[0] = sim.Bounds_Entered{seat = 3, quad = 0}
 	host.answer_events(&session, events)
-	testing.expect_value(test, session.order, nil)
-	events.list[0] = sim.Bounds_Entered{quad = 1}
+	testing.expect_value(test, session.orders, [sim.MOST_CARS]sim.Order{})
+	events.list[0] = sim.Bounds_Entered{seat = 3, quad = 1}
 	host.answer_events(&session, events)
-	testing.expect_value(test, session.order, sim.Order(sim.Respawn{}))
+	testing.expect_value(test, session.orders, [sim.MOST_CARS]sim.Order{3 = sim.Respawn{}})
 }
 
 @(test)
 driver_reset_only_when_nearly_still :: proc(test: ^testing.T) {
-	world := sim.Sim{}
-	world.car_state.body.velocity = {0, -2, 0}
-	session := host.Session{world = &world}
+	world := new(sim.Sim)
+	defer free(world)
+	world.seats[2] = sim.Car_Seat{}
+	session := host.Session{world = world, seat = 2}
+	local := host.local_car(&session)
+	local.state.body.velocity = {0, -2, 0}
 	testing.expect(test, !host.ask_reset(&session))
-	testing.expect_value(test, session.order, nil)
-	world.car_state.body.velocity = {0, -1, 0}
+	testing.expect_value(test, session.orders, [sim.MOST_CARS]sim.Order{})
+	local.state.body.velocity = {0, -1, 0}
 	testing.expect(test, host.ask_reset(&session))
-	testing.expect_value(test, session.order, sim.Order(sim.Respawn{}))
+	testing.expect_value(test, session.orders, [sim.MOST_CARS]sim.Order{2 = sim.Respawn{}})
 }

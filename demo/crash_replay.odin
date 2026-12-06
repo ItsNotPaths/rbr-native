@@ -19,7 +19,7 @@ Crash_Replay :: struct {
 }
 
 // The car undamaged at the start, at speed toward the wall.
-start_crash_run :: proc(world: ^sim.Sim) -> Crash_Replay {
+start_crash_run :: proc(entry: ^sim.Car_Seat) -> Crash_Replay {
 	along := [2]f32{math.cos(f32(WALL_TURN)), math.sin(f32(WALL_TURN))}
 	out := [2]f32{-along.y, along.x} // the face the car hits
 	travel := math.cos(f32(CRASH_ANGLE)) * along - math.sin(f32(CRASH_ANGLE)) * out
@@ -27,9 +27,9 @@ start_crash_run :: proc(world: ^sim.Sim) -> Crash_Replay {
 	start := impact - travel * CRASH_RUN
 	// the car's front is its -y
 	facing := linalg.quaternion_angle_axis(math.atan2(travel.x, -travel.y), [3]f32{0, 0, 1})
-	world.car_state = sim.rest_car(world.car, .Full, {start.x, start.y, 0.6}, facing)
-	world.car_state.recovery.phase = sim.Driving{}
-	world.car_state.body.velocity = {travel.x, travel.y, 0} * CRASH_SPEED
+	entry.state = sim.rest_car(entry.car, .Full, {start.x, start.y, 0.6}, facing)
+	entry.state.recovery.phase = sim.Driving{}
+	entry.state.body.velocity = {travel.x, travel.y, 0} * CRASH_SPEED
 	return {}
 }
 

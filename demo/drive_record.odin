@@ -64,7 +64,7 @@ record_reset :: proc(recorder: ^Drive_Recorder) {
 watch_for_void :: proc(recorder: ^Drive_Recorder, session: ^host.Session) {
 	if recorder.warned do return
 	world := session.world
-	position := world.car_state.body.position
+	position := host.local_car(session).state.body.position
 	below := ground_height(world.level, position)
 	if height, found := below.?; (found && position.z < height - VOID_DEPTH) || math.is_nan(position.z) {
 		fmt.printfln("drive: the body went under the ground at %.3f s on the sim clock (%s)", host.session_time(session), recorder.path)
@@ -134,12 +134,13 @@ replay_drive :: proc(path: string) {
 @(private = "file")
 print_step :: proc(session: ^host.Session, step: int) {
 	world := session.world
-	state := world.car_state
+	local := host.local_car(session)
+	state := local.state
 	body := state.body
 	up := linalg.quaternion_mul_vector3(body.orientation, [3]f32{0, 0, 1})
 	// how far the hull's lowest point stands over the ground under it; negative is under
 	gap := f32(math.F32_MAX)
-	for point in world.car.hull.points {
+	for point in local.car.hull.points {
 		placed := body.position + linalg.quaternion_mul_vector3(body.orientation, point)
 		if height, found := ground_height(world.level, placed).?; found do gap = min(gap, placed.z - height)
 	}

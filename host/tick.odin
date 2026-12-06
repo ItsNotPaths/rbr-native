@@ -35,13 +35,16 @@ run_frame :: proc(session: ^Session, controls: sim.Controls, frame_time: f32) {
 	for _ in 0 ..< count do step_session(session, controls)
 }
 
-// One fixed step with the latched shift and the rules' order; the rules answer its events for the next step.
+// One fixed step: the local driver's controls with the latched shift, every seat's order from the rules; the rules
+// answer its events for the next step.
 step_session :: proc(session: ^Session, controls: sim.Controls) -> sim.Events {
-	input := sim.Tick_Input{controls = controls, order = session.order}
-	input.controls.gear = session.shift
+	inputs: [sim.MOST_CARS]sim.Tick_Input
+	for order, seat in session.orders do inputs[seat].order = order
+	inputs[session.seat].controls = controls
+	inputs[session.seat].controls.gear = session.shift
 	session.shift = sim.Keep_Gear{}
-	session.order = nil
-	events := sim.step(session.world, input)
+	session.orders = {}
+	events := sim.step(session.world, inputs)
 	answer_events(session, events)
 	return events
 }

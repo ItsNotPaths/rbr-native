@@ -53,7 +53,7 @@ lost_props :: proc(session: ^host.Session) -> map[u32]bool {
 @(private = "file")
 awake_props :: proc(world: ^sim.Sim) -> []bool {
 	awake := make([]bool, len(world.level.props), context.temp_allocator)
-	for slot in sim.CAR_SLOT + 1 ..< sim.WORLD_SLOTS {
+	for slot in sim.MOST_CARS ..< sim.WORLD_SLOTS {
 		prop: u32
 		if gravlparty.world_slot_prop(world.world.world, u32(slot), &prop) do awake[prop] = true
 	}

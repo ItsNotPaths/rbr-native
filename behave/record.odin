@@ -50,18 +50,19 @@ run_drive :: proc(setup: host.Session_Setup) -> (samples: []Sample, problem: str
 	session, session_problem := host.start_session(setup)
 	if session_problem != "" do return nil, session_problem
 	defer host.end_session(session)
-	world := session.world
+	world, local := session.world, host.local_car(session)
 	// a car starts parked, its inputs held, until the hold ends
 	for {
-		if _, driving := world.car_state.recovery.phase.(sim.Driving); driving do break
+		if _, driving := local.state.recovery.phase.(sim.Driving); driving do break
 		sim.step(world, {})
 	}
 	recorded := make([dynamic]Sample, 0, STEPS)
 	previous: sim.Gear
 	for step in 0 ..< STEPS {
-		controls := script_controls(step, world.car.drivetrain.forward_gears, &previous)
-		sim.step(world, {controls = controls})
-		sample := take_sample(world.car_state)
+		inputs: [sim.MOST_CARS]sim.Tick_Input
+		inputs[session.seat].controls = script_controls(step, local.car.drivetrain.forward_gears, &previous)
+		sim.step(world, inputs)
+		sample := take_sample(local.state)
 		if !is_finite(sample) do return recorded[:], fmt.tprintf("step %d went non-finite", step)
 		append(&recorded, sample)
 	}

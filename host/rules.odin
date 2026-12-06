@@ -8,25 +8,23 @@ import sim "../vendor/gravlparty/sim/rbr"
 SPECTATORS :: "spectators"
 RESET_SPEED :: 1.5 // m/s, a driver can ask for a reset only slower than this
 
-// Into a wall or a practice stage's penetration bound, or into a spectator area, respawns.
+// A car into a wall or a practice stage's penetration bound, or into a spectator area, respawns.
 answer_events :: proc(session: ^Session, events: sim.Events) {
 	level := session.world.level
 	for index in 0 ..< events.count {
-		respawns := false
 		switch entered in events.list[index] {
 		case sim.Bounds_Entered:
 			name := level.bounds[entered.quad].name
-			respawns = name == "wall" || name == "penetration"
+			if name == "wall" || name == "penetration" do session.orders[entered.seat] = sim.Respawn{}
 		case sim.Trigger_Entered:
-			respawns = level.triggers[entered.trigger].name == SPECTATORS
+			if level.triggers[entered.trigger].name == SPECTATORS do session.orders[entered.seat] = sim.Respawn{}
 		}
-		if respawns do session.order = sim.Respawn{}
 	}
 }
 
-// The driver's reset: refused while the car moves.
+// The local driver's reset: refused while the car moves.
 ask_reset :: proc(session: ^Session) -> bool {
-	if linalg.length(session.world.car_state.body.velocity) > RESET_SPEED do return false
-	session.order = sim.Respawn{}
+	if linalg.length(local_car(session).state.body.velocity) > RESET_SPEED do return false
+	session.orders[session.seat] = sim.Respawn{}
 	return true
 }

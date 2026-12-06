@@ -55,15 +55,16 @@ Session_Setup :: struct {
 Session :: struct {
 	setup:        Session_Setup,
 	world:        ^sim.Sim,
-	placement:    dataset.Car_Placement, // where the car's model sits on its body
+	seat:         int, // the local driver's
+	placement:    dataset.Car_Placement, // where the local car's model sits on its body
 	prop_handles: []u32, // by Level.props, the render object that moves with each
 	carry:        Frame_Carry,
 	shift:        sim.Gear_Change, // pressed, waiting for the next step to take it
-	order:        sim.Order, // the rules' answer to the last step's events, for the next step
+	orders:       [sim.MOST_CARS]sim.Order, // by seat, the rules' answer to the last step's events, for the next step
 }
 
-// The setup's car, tyres and level in the step, the car at rest at the start. The car stays in the sim: handing a
-// sim.Car back as one of several results hangs this compiler's code generation.
+// The setup's level in the step and its car in the local seat, at rest at the start. The car is never handed back as
+// one of several results: that hangs this compiler's code generation.
 start_session :: proc(setup: Session_Setup) -> (session: ^Session, problem: string) {
 	car_path := fmt.tprintf("%s/cars/%s/%s.forms", setup.assets, setup.car, SURFACE_FILES[setup.tyre])
 	car, car_error := loader.load_car(car_path)
@@ -72,29 +73,38 @@ start_session :: proc(setup: Session_Setup) -> (session: ^Session, problem: stri
 	if placement_error.problem != "" do return nil, placement_error.problem
 	tyres, tyre_error := loader.load_tyres(fmt.tprintf("%s/tyres.forms", setup.assets))
 	if tyre_error.problem != "" do return nil, tyre_error.problem
-	world := new(sim.Sim)
-	world.car = car
-	world.tyre = tyres[setup.tyre]
-	world.assists = {.Clutch_Help}
 	level, prop_handles, level_problem := load_session_level(setup)
 	if level_problem != "" do return nil, level_problem
-	world.level = level
 	session = new(Session)
-	session^ = {setup = setup, world = world, placement = placement, prop_handles = prop_handles}
-	if !start_world(session) do return nil, "the world refused the car or the level"
+	session^ = {setup = setup, world = new(sim.Sim), placement = placement, prop_handles = prop_handles}
+	if !sim.start_sim(session.world, level) do return nil, "the world refused the level"
+	if !sim.join(session.world, session.seat, car, tyres[setup.tyre], {.Clutch_Help}, start_state(car, level, on_stage(setup))) {
+		return nil, "the world refused the car"
+	}
 	return session, ""
 }
 
 // Back to the start: a new world, the car at rest there and every prop where the stage put it.
 restart_session :: proc(session: ^Session) -> (problem: string) {
-	sim.end_world(session.world.world)
-	session.carry, session.shift, session.order = {}, sim.Keep_Gear{}, nil
-	if !start_world(session) do return "the world refused the car or the level"
+	entry := local_car(session)^ // its seat empties with the world
+	level := session.world.level
+	sim.end_sim(session.world)
+	session.carry, session.shift, session.orders = {}, sim.Keep_Gear{}, {}
+	if !sim.start_sim(session.world, level) do return "the world refused the level"
+	if !sim.join(session.world, session.seat, entry.car, entry.tyre, entry.assists, start_state(entry.car, level, on_stage(session.setup))) {
+		return "the world refused the car"
+	}
 	return ""
 }
 
+local_car :: proc(session: ^Session) -> ^sim.Car_Seat {
+	entry, seated := &session.world.seats[session.seat].?
+	assert(seated)
+	return entry
+}
+
 end_session :: proc(session: ^Session) {
-	sim.end_world(session.world.world)
+	sim.end_sim(session.world)
 }
 
 on_stage :: proc(setup: Session_Setup) -> bool {
@@ -115,16 +125,6 @@ start_state :: proc(car: sim.Car, level: sim.Level, staged: bool) -> sim.Car_Sta
 	state := sim.rest_car(car, .Full, position, orientation)
 	state.progress = progress
 	return state
-}
-
-@(private = "file")
-start_world :: proc(session: ^Session) -> bool {
-	world := session.world
-	world.car_state = start_state(world.car, world.level, on_stage(session.setup))
-	world.ticks = 0
-	link, started := sim.start_world(world.car, world.level, world.car_state.body)
-	world.world = link
-	return started
 }
 
 @(private = "file")
