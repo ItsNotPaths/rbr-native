@@ -80,6 +80,7 @@ Import :: struct {
 	game_folder:  string,
 	data_folder:  string,
 	exports_done: int, // atomic
+	progress:     importer.Export_Progress, // the running export's
 	cancel:       bool, // atomic; read between exports
 	status:       Import_Status, // atomic
 	worker:       ^thread.Thread,
@@ -95,6 +96,11 @@ start_import :: proc(game_folder, data_folder: string) -> ^Import {
 
 import_status :: proc(job: ^Import) -> Import_Status {
 	return sync.atomic_load(&job.status)
+}
+
+// The running export's units: how many it counted and how many are done.
+export_units :: proc(job: ^Import) -> (units, units_done: int) {
+	return sync.atomic_load(&job.progress.units), sync.atomic_load(&job.progress.units_done)
 }
 
 exports_done :: proc(job: ^Import) -> int {
@@ -123,7 +129,7 @@ run_import :: proc(job: ^Import) {
 		if open_error == nil {
 			logger := log.create_file_logger(log_file, .Info)
 			context.logger = logger
-			status = import_assets(job.game_folder, job.data_folder, &job.exports_done, &job.cancel)
+			status = import_assets(job.game_folder, job.data_folder, &job.exports_done, &job.progress, &job.cancel)
 			log.destroy_file_logger(logger)
 		}
 	}
@@ -133,7 +139,7 @@ run_import :: proc(job: ^Import) {
 
 // Every export into the importing folder, stamped, then renamed over the old assets; anything short of that leaves the
 // old assets as they were and no importing folder. Frees the temp allocator after each export.
-import_assets :: proc(game_folder, data_folder: string, exports_done: ^int, cancel: ^bool) -> Import_Status {
+import_assets :: proc(game_folder, data_folder: string, exports_done: ^int, progress: ^importer.Export_Progress, cancel: ^bool) -> Import_Status {
 	assets := assets_folder(data_folder)
 	defer delete(assets)
 	importing := join({data_folder, IMPORTING_FOLDER})
@@ -144,7 +150,8 @@ import_assets :: proc(game_folder, data_folder: string, exports_done: ^int, canc
 			os.remove_all(importing)
 			return .Cancelled
 		}
-		error := export.procedure(game_folder, importing)
+		importer.start_units(progress, 0)
+		error := export.procedure(game_folder, importing, progress)
 		log.infof("%s: %v", export.name, error)
 		free_all(context.temp_allocator)
 		if error != .None {

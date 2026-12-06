@@ -29,11 +29,13 @@ RIGID_SLACK :: 0.05 // an axis of a key's turn this far from unit length is not 
 PERSON_SCALE :: 0.001 // m per mm: the people were made in millimetres, the cars in metres
 
 // (hole people-export :tags asset :sev unchecked :needs (glb-writer)) SGS/<file>.sgs and SGA/<file>.sga to people/<name>.glb: the skeleton's nodes under a root `person` at the file's own pose, the one mesh skinned to the B_ bones with inverse bind matrices from its bind table, the clip as the animation `clip` (its keys from time 0, as translation, rotation and scale; extras.rbr.straight_time and steering_lock for the driver from Misc/LM_Driver.ini, loop_time for the co-driver), metres, glTF's frame; the IK records are left out. Triangles on the few vertices with no bone, which the game drew at the origin, are dropped.
-export_people :: proc(game_directory, output_directory: string) -> Export_Error {
+export_people :: proc(game_directory, output_directory: string, progress: ^Export_Progress) -> Export_Error {
 	archive, archive_error := read_rbz(path_join(game_directory, "misc.rbz"), context.temp_allocator)
 	if archive_error != .None do return car_model_problem("misc.rbz", "rbz", archive_error)
 	steering := driver_steering(archive) or_return
+	start_units(progress, len(PEOPLE))
 	for person in PEOPLE {
+		defer unit_done(progress)
 		runtime.DEFAULT_TEMP_ALLOCATOR_TEMP_GUARD()
 		context.allocator = context.temp_allocator
 		export_person(game_directory, person.file, person.name, person.use, steering, output_directory) or_return

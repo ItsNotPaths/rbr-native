@@ -35,7 +35,8 @@ textures_copy_every_dds_and_nothing_else :: proc(test: ^testing.T) {
 	)
 	put_file(test, fmt.tprintf("%s/Maps/track-1_O_textures.rbz", game), string(archive))
 
-	testing.expect_value(test, importer.export_textures(game, out), importer.Export_Error.None)
+	progress: importer.Export_Progress
+	testing.expect_value(test, importer.export_textures(game, out, &progress), importer.Export_Error.None)
 	expect_file(test, fmt.tprintf("%s/textures/c_xsara/body.dds", out), "body")
 	expect_file(test, fmt.tprintf("%s/textures/common/flare/sun.dds", out), "sun")
 	expect_file(test, fmt.tprintf("%s/textures/track-1_o/dry/new/road.dds", out), "road")

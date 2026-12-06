@@ -3,6 +3,7 @@ package importer
 
 import "core:fmt"
 import "core:log"
+import "core:sync"
 import "../exe_emulator"
 import "core:os"
 import "core:path/filepath"
@@ -19,7 +20,23 @@ Export_Error :: enum {
 
 Export :: struct {
 	name:      string,
-	procedure: proc(game_directory, output_directory: string) -> Export_Error,
+	procedure: proc(game_directory, output_directory: string, progress: ^Export_Progress) -> Export_Error,
+}
+
+// How far the running export is, for a window on another thread: the units it counted and those done. An export too
+// quick to count leaves both at 0.
+Export_Progress :: struct {
+	units:      int, // atomic
+	units_done: int, // atomic
+}
+
+start_units :: proc(progress: ^Export_Progress, units: int) {
+	sync.atomic_store(&progress.units_done, 0)
+	sync.atomic_store(&progress.units, units)
+}
+
+unit_done :: proc(progress: ^Export_Progress) {
+	sync.atomic_add(&progress.units_done, 1)
 }
 
 EXPORTS :: [?]Export {
@@ -39,7 +56,7 @@ write_dataset_version :: proc(output_directory: string) -> bool {
 }
 
 // (hole car-physics-import :tags physics :sev unchecked :needs (rbz-reader lsp-reader)) physics.rbz and the exe to cars/<car>/car.forms, the values shared by every surface, and <surface>.forms, its own values then (from "car.forms" :car); tyres.forms, the seven tyre types. Keys are the sim's field names in kebab case, SI units; the exe's values first, the files over them, as the game took them.
-export_car_physics :: proc(game_directory, output_directory: string) -> Export_Error {
+export_car_physics :: proc(game_directory, output_directory: string, progress: ^Export_Progress) -> Export_Error {
 	archive, archive_error := read_rbz(path_join(game_directory, "physics.rbz"), context.temp_allocator)
 	exe_image, exe_error := os.read_entire_file_from_path(path_join(game_directory, "RichardBurnsRally_SSE.exe"), context.temp_allocator)
 	if archive_error != .None || exe_error != nil do return .Bad_Input
@@ -64,7 +81,9 @@ export_car_physics :: proc(game_directory, output_directory: string) -> Export_E
 	cars := new([len(CARS)][len(SURFACES)]sim.Car, context.temp_allocator)
 	placements: [len(CARS)][len(SURFACES)]dataset.Car_Placement
 	folders := CAR_FOLDERS
+	start_units(progress, len(CARS))
 	for car, car_index in CARS {
+		defer unit_done(progress)
 		nodes, model_problem := read_car_model_nodes(game_directory, folders[car_index])
 		if model_problem != "" do append(&reader.problems, fmt.tprintf("%s: %s", car, model_problem))
 		for surface, surface_index in SURFACES {

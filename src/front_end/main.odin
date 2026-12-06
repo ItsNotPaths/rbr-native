@@ -16,6 +16,7 @@ import rlgl "vendor:raylib/rlgl"
 import camera "../camera"
 import dataset_loader "../dataset_loader"
 import host "../host"
+import importer "../importer"
 import install "../install"
 import sim "../../vendor/gravlparty/sim/rbr"
 
@@ -101,8 +102,9 @@ import_or_exit :: proc(game_folder, data_folder: string) {
 	if !install.is_game_folder(game_folder) do exit_with(fmt.tprintf("%s is not an RBR folder", game_folder))
 	install.keep_game_folder(data_folder, game_folder)
 	exports_done: int
+	progress: importer.Export_Progress
 	cancel: bool
-	status := install.import_assets(game_folder, data_folder, &exports_done, &cancel)
+	status := install.import_assets(game_folder, data_folder, &exports_done, &progress, &cancel)
 	if status != .Done do exit_with(fmt.tprintf("the import stopped: %v", status))
 	log.infof("imported into %s", install.assets_folder(data_folder, context.temp_allocator))
 }

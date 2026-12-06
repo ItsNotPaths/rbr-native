@@ -21,7 +21,7 @@ RESET_SURFACE :: 200 // a soft volume of this surface asks for a respawn: the sp
 SOFT_BOX_PUSH :: 5000 // N at full weight
 SOFT_DRAG :: 50 // N per m/s
 
-export_prop_bodies :: proc(game_directory, output_directory: string) -> Export_Error {
+export_prop_bodies :: proc(game_directory, output_directory: string, progress: ^Export_Progress) -> Export_Error {
 	reader := Field_Reader{"physics.lsp", make([dynamic]string, context.temp_allocator)}
 	archive, archive_error := read_rbz(path_join(game_directory, "physics.rbz"), context.temp_allocator)
 	if archive_error != .None do return .Bad_Input

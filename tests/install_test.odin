@@ -40,8 +40,9 @@ install_failed_import_keeps_the_old_assets :: proc(test: ^testing.T) {
 	not_the_game := fmt.aprintf("%s/not-the-game", data_folder)
 	defer delete(not_the_game)
 	exports_done: int
+	progress: importer.Export_Progress
 	cancel: bool
-	testing.expect_value(test, install.import_assets(not_the_game, data_folder, &exports_done, &cancel), install.Import_Status.Failed)
+	testing.expect_value(test, install.import_assets(not_the_game, data_folder, &exports_done, &progress, &cancel), install.Import_Status.Failed)
 	expect_untouched(test, data_folder, marker)
 }
 
@@ -55,8 +56,9 @@ install_cancelled_import_writes_nothing :: proc(test: ^testing.T) {
 		delete(marker)
 	}
 	exports_done: int
+	progress: importer.Export_Progress
 	cancel := true
-	testing.expect_value(test, install.import_assets(data_folder, data_folder, &exports_done, &cancel), install.Import_Status.Cancelled)
+	testing.expect_value(test, install.import_assets(data_folder, data_folder, &exports_done, &progress, &cancel), install.Import_Status.Cancelled)
 	testing.expect_value(test, exports_done, 0)
 	expect_untouched(test, data_folder, marker)
 }

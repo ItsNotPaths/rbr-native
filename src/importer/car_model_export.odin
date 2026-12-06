@@ -28,9 +28,11 @@ Car_Sources :: struct {
 }
 
 // (hole car-model-export :tags asset :sev unchecked :needs (glb-writer)) Cars/<car>/<car>.sgc to cars/<car>/model.glb: the car's node tree in its bind pose under a root `car`, game node names but the cameras (cameras.forms holds them), meshes as the game builds them, extras.rbr.view exterior or interior with the interior hidden, every surface's wheel set hidden with extras.rbr.surface, switched lights with extras.rbr.switch_box and predicate (the lit ones hidden). The ghost car is not exported.
-export_car_models :: proc(game_directory, output_directory: string) -> Export_Error {
+export_car_models :: proc(game_directory, output_directory: string, progress: ^Export_Progress) -> Export_Error {
 	cars := CARS
+	start_units(progress, len(CAR_FOLDERS))
 	for folder, index in CAR_FOLDERS {
+		defer unit_done(progress)
 		car := cars[index]
 		stem, found := car_model_stem(game_directory, folder)
 		if !found do return car_model_problem(car, "sgc", .Missing)

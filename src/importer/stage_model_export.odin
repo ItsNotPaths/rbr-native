@@ -22,7 +22,7 @@ Condition :: struct {
 // landscape, reflections, water, the car's start; puddles and occluders hidden), props/<kind>.glb with
 // props.forms, and index.json. Clouds.lbs to sky/clouds.glb. Textures are the exported ones, one material
 // variant per wetness and wear the stage has every texture of.
-export_stage_models :: proc(game_directory, output_directory: string) -> Export_Error {
+export_stage_models :: proc(game_directory, output_directory: string, progress: ^Export_Progress) -> Export_Error {
 	maps := path_join(game_directory, "Maps")
 	rename_data, rename_read := read_file_capped(path_join(maps, "TextureFilenameMap.dat"), STAGE_MOST_BYTES, context.temp_allocator)
 	if rename_read != .None do return stage_model_problem("TextureFilenameMap.dat", "", rename_read)
@@ -33,9 +33,14 @@ export_stage_models :: proc(game_directory, output_directory: string) -> Export_
 	entries, error := os.read_all_directory_by_path(maps, context.temp_allocator)
 	if error != nil do return .Bad_Input
 	slice.sort_by(entries, proc(left, right: os.File_Info) -> bool {return left.name < right.name})
-	for entry in entries {
+	is_stage :: proc(entry: os.File_Info) -> bool {
 		name := strings.to_lower(entry.name, context.temp_allocator)
-		if entry.type != .Regular || !strings.has_prefix(name, "track-") || !strings.has_suffix(name, ".lbs") do continue
+		return entry.type == .Regular && strings.has_prefix(name, "track-") && strings.has_suffix(name, ".lbs")
+	}
+	start_units(progress, slice.count_proc(entries, is_stage))
+	for entry in entries {
+		if !is_stage(entry) do continue
+		defer unit_done(progress)
 		runtime.DEFAULT_TEMP_ALLOCATOR_TEMP_GUARD()
 		context.allocator = context.temp_allocator // the glTF builders' arrays go with the stage
 		stem := entry.name[:len(entry.name) - len(".lbs")]

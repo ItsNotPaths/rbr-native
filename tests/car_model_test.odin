@@ -130,7 +130,9 @@ car_model_export_places_as_the_game_did :: proc(test: ^testing.T) {
 		testing.expect(test, importer.make_folder(fmt.tprintf("%s/textures/common", out)))
 		write_test_file(test, fmt.tprintf("%s/textures/common/ws_broken.dds", out), transmute([]u8)string("DDS "))
 	}
-	testing.expect_value(test, importer.export_car_models(game, out), importer.Export_Error.None)
+	progress: importer.Export_Progress
+	testing.expect_value(test, importer.export_car_models(game, out, &progress), importer.Export_Error.None)
+	testing.expect_value(test, progress.units_done, len(importer.CARS)) // the install screen's count reaches its end
 
 	document, binary, parsed := read_output_glb(test, fmt.tprintf("%s/cars/%s/model.glb", out, cars[0]))
 	if document == nil do return

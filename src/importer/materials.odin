@@ -5,7 +5,7 @@ import "core:strings"
 import "../dataset"
 import sim "../../vendor/gravlparty/sim/rbr"
 
-export_materials :: proc(game_directory, output_directory: string) -> Export_Error {
+export_materials :: proc(game_directory, output_directory: string, progress: ^Export_Progress) -> Export_Error {
 	reader := Field_Reader{"physics.lsp", make([dynamic]string, context.temp_allocator)}
 	materials := physics_materials(game_directory, &reader)
 	for problem in reader.problems do log.warn(problem)

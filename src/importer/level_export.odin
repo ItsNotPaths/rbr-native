@@ -13,7 +13,7 @@ import "../gltf"
 UNDEFINED_SURFACE :: 0 // the surface id the game fell back to
 
 // (hole level-export :tags level :sev unchecked :needs (glb-writer)) each Maps/<stage>.col, .mat, .trk and .dls to stages/<stage>/: collision.glb (the ground, every triangle with its surface maps, uvs and weights), surfaces.forms (the maps of each wetness and wear, by surface name), route.forms (spline, timing lines, brake wall quads), prop_collision.forms (the .trk's prop shapes and placements). The root chunk's two record arrays (flat quads a wheel stands on) are not exported yet.
-export_levels :: proc(game_directory, output_directory: string) -> Export_Error {
+export_levels :: proc(game_directory, output_directory: string, progress: ^Export_Progress) -> Export_Error {
 	exe_image, exe_error := read_file_capped(path_join(game_directory, "RichardBurnsRally_SSE.exe"), exe_emulator.MOST_BYTES, context.temp_allocator)
 	if exe_error != .None do return .Bad_Input
 	run, load_error := exe_emulator.load(exe_image, context.temp_allocator)
@@ -32,8 +32,11 @@ export_levels :: proc(game_directory, output_directory: string) -> Export_Error 
 	entries, error := os.read_all_directory_by_path(maps, context.temp_allocator)
 	if error != nil do return .Bad_Input
 	slice.sort_by(entries, proc(left, right: os.File_Info) -> bool {return left.name < right.name})
+	is_level :: proc(entry: os.File_Info) -> bool {return entry.type == .Regular && strings.has_suffix(strings.to_lower(entry.name, context.temp_allocator), ".col")}
+	start_units(progress, slice.count_proc(entries, is_level))
 	for entry in entries {
-		if entry.type != .Regular || !strings.has_suffix(strings.to_lower(entry.name, context.temp_allocator), ".col") do continue
+		if !is_level(entry) do continue
+		defer unit_done(progress)
 		runtime.DEFAULT_TEMP_ALLOCATOR_TEMP_GUARD()
 		stem := entry.name[:len(entry.name) - len(".col")]
 		folder := path_join(output_directory, "stages", strings.to_lower(stem, context.temp_allocator))

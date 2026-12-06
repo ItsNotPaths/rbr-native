@@ -15,7 +15,8 @@ stage_model_faces_up_sways_and_places_as_the_game_did :: proc(test: ^testing.T) 
 	root := scratch_path("rbr-stage-model-test")
 	defer os.remove_all(root)
 	game, out := stage_model_game(test, root)
-	testing.expect_value(test, importer.export_stage_models(game, out), importer.Export_Error.None)
+	progress: importer.Export_Progress
+	testing.expect_value(test, importer.export_stage_models(game, out, &progress), importer.Export_Error.None)
 
 	block, block_binary, accessors := read_output_glb(test, fmt.tprintf("%s/stages/track-1_o/block_000.glb", out))
 	if block == nil do return
@@ -70,7 +71,8 @@ stage_model_refuses_a_stage_missing_its_default_textures :: proc(test: ^testing.
 	defer os.remove_all(root)
 	game, out := stage_model_game(test, root)
 	testing.expect(test, os.remove(fmt.tprintf("%s/textures/track-1_o/dry/normal/t4.dds", out)) == nil)
-	testing.expect_value(test, importer.export_stage_models(game, out), importer.Export_Error.Bad_Input)
+	progress: importer.Export_Progress
+	testing.expect_value(test, importer.export_stage_models(game, out, &progress), importer.Export_Error.Bad_Input)
 }
 
 // The synthetic stage of render_file with its .ini, an empty filename map, one cloud layer, and textures for

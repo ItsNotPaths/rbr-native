@@ -2,6 +2,7 @@ package importer
 
 import "base:runtime"
 import "core:os"
+import "core:slice"
 import "core:strings"
 
 DDS_MOST_BYTES :: RBZ_MOST_ENTRY_BYTES
@@ -12,23 +13,29 @@ TEXTURE_FOLDERS :: [?]struct {
 }{{"Textures", "common"}, {"Generic", "generic"}, {"SGS/textures", "sgs"}}
 
 // (hole texture-export :tags asset :sev unchecked :needs (rbz-reader)) every texture the game has to textures/<owner>/ as DDS, paths lowercased: a DDS bytes as stored, a TGA and a stage's shadow_N.dat converted; a car's owner is its name in CARS, a stage's its archive name (Maps/<stage>_textures.rbz), keeping the set folders (dry/new) inside it. Symlinks are not followed.
-export_textures :: proc(game_directory, output_directory: string) -> Export_Error {
+export_textures :: proc(game_directory, output_directory: string, progress: ^Export_Progress) -> Export_Error {
 	textures := path_join(output_directory, "textures")
-	cars := CARS
-	for folder, index in CAR_FOLDERS {
-		copy_texture_folder(path_join(game_directory, "Cars", folder, "textures"), path_join(textures, cars[index])) or_return
-	}
-	for folder in TEXTURE_FOLDERS {
-		copy_texture_folder(path_join(game_directory, folder.source), path_join(textures, folder.owner)) or_return
-	}
 	maps := path_join(game_directory, "Maps")
 	entries, error := os.read_all_directory_by_path(maps, context.temp_allocator)
 	if error != nil do return .Bad_Input
+	is_archive :: proc(entry: os.File_Info) -> bool {
+		return entry.type == .Regular && strings.has_suffix(strings.to_lower(entry.name, context.temp_allocator), "_textures.rbz")
+	}
+	start_units(progress, len(CAR_FOLDERS) + len(TEXTURE_FOLDERS) + slice.count_proc(entries, is_archive))
+	cars := CARS
+	for folder, index in CAR_FOLDERS {
+		copy_texture_folder(path_join(game_directory, "Cars", folder, "textures"), path_join(textures, cars[index])) or_return
+		unit_done(progress)
+	}
+	for folder in TEXTURE_FOLDERS {
+		copy_texture_folder(path_join(game_directory, folder.source), path_join(textures, folder.owner)) or_return
+		unit_done(progress)
+	}
 	for entry in entries {
-		name := strings.to_lower(entry.name, context.temp_allocator)
-		if entry.type != .Regular || !strings.has_suffix(name, "_textures.rbz") do continue
-		owner := strings.trim_suffix(name, "_textures.rbz")
+		if !is_archive(entry) do continue
+		owner := strings.trim_suffix(strings.to_lower(entry.name, context.temp_allocator), "_textures.rbz")
 		copy_dds_archive(entry.fullpath, path_join(textures, owner)) or_return
+		unit_done(progress)
 	}
 	return .None
 }

@@ -14,8 +14,9 @@ main :: proc() {
 	logger := log.create_console_logger(.Info, {.Level})
 	context.logger = logger
 	failed := false
+	progress: importer.Export_Progress
 	for export in importer.EXPORTS {
-		error := export.procedure(os.args[1], os.args[2])
+		error := export.procedure(os.args[1], os.args[2], &progress)
 		fmt.printfln("%s: %v", export.name, error)
 		failed ||= error != .None
 		free_all(context.temp_allocator)

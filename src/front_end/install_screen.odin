@@ -72,11 +72,17 @@ draw_install_screen :: proc(job: ^install.Import, prompt: Install_Prompt, data_f
 	rl.ClearBackground({30, 34, 40, 255})
 	if job != nil {
 		done := install.exports_done(job)
+		units, units_done := install.export_units(job)
 		name := exports[done].name if done < len(exports) else "the dataset version"
-		rl.DrawText(fmt.ctprintf("Importing %s (%d of %d)", name, min(done + 1, len(exports)), len(exports)), 40, 40, 24, rl.RAYWHITE)
+		text := fmt.ctprintf("Importing %s (%d of %d)", name, min(done + 1, len(exports)), len(exports))
+		if units > 0 do text = fmt.ctprintf("Importing %s (%d of %d): %d of %d", name, min(done + 1, len(exports)), len(exports), min(units_done, units), units)
+		rl.DrawText(text, 40, 40, 24, rl.RAYWHITE)
+		// each export an equal share of the bar, filled by its units as it counts them
+		share := f32(done)
+		if units > 0 && done < len(exports) do share += f32(min(units_done, units)) / f32(units)
 		width := rl.GetScreenWidth() - 80
 		rl.DrawRectangle(40, 80, width, 16, {60, 66, 76, 255})
-		rl.DrawRectangle(40, 80, width * i32(done) / i32(len(exports)), 16, {200, 170, 60, 255})
+		rl.DrawRectangle(40, 80, i32(f32(width) * share / f32(len(exports))), 16, {200, 170, 60, 255})
 	} else {
 		rl.DrawText(INSTALL_PROMPTS[prompt], 40, 40, 24, rl.RAYWHITE)
 	}
