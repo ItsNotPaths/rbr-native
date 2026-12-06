@@ -32,7 +32,7 @@ jobs:
       - name: the libraries rbr needs, none of them SDL's, and its glibc floor
         run: |
           ldd build/rbr
-          ! ldd build/rbr | grep -iE "sdl|x11|wayland|vulkan"
+          if ldd build/rbr | grep -iE "sdl|x11|wayland|vulkan"; then exit 1; fi
           objdump -T build/rbr | grep -oE "GLIBC_[0-9.]+" | sort -Vu | tail -1
       - uses: actions/upload-artifact@v4
         with:
@@ -59,11 +59,12 @@ jobs:
       - run: odin run tests/unicorn_process -vet -strict-style -linker:lld -out:build/unicorn_process.exe
       - id: drive_hash
         run: echo "lines=$(build/drive-hash.exe | tr -d '\r' | paste -sd,)" >> "$GITHUB_OUTPUT"
-      - name: rbr.exe and the C runtime it needs beside it
+      - name: rbr.exe, SDL inside it, and the C runtime it needs beside it
         run: |
           mkdir package
           cp build/rbr.exe package/
           dumpbin //dependents build/rbr.exe
+          if dumpbin //dependents build/rbr.exe | grep -iE "sdl|vulkan|opengl|d3d"; then exit 1; fi
           redist=$(cygpath "$VCToolsRedistDir")
           for dll in $(dumpbin //dependents build/rbr.exe | grep -ioE "(vcruntime|msvcp)[0-9_]*\.dll"); do
             cp "$redist"/x64/Microsoft.VC*.CRT/"$dll" package/
