@@ -38,7 +38,8 @@ load_car_placement :: proc(path: string, allocator := context.allocator) -> (pla
 	file, open_problem := open_forms(path, allocator)
 	if open_problem != "" do return placement, {open_problem}
 	defer forms.close(file)
-	return placement, {read_fields(file, path, placement, allocator)}
+	error.problem = read_fields(file, path, placement, allocator) // before the return reads placement
+	return
 }
 
 @(private = "file")
@@ -94,12 +95,14 @@ load_seen_damage :: proc(path: string, table: ^dataset.Seen_Damage_Table, alloca
 
 // cars/<car>/cameras.forms
 load_car_cameras :: proc(path: string, allocator := context.allocator) -> (cameras: dataset.Car_Cameras, error: Load_Error) {
-	return cameras, {load_form(path, cameras, allocator)}
+	error.problem = load_form(path, cameras, allocator) // before the return reads cameras
+	return
 }
 
 // tyres.forms: the seven tyre types a stage picks from.
 load_tyres :: proc(path: string, allocator := context.allocator) -> (tyres: sim.Tyre_Set, error: Load_Error) {
-	return tyres, {load_form(path, tyres, allocator)}
+	error.problem = load_form(path, tyres, allocator) // before the return reads tyres
+	return
 }
 
 // The one form a file holds, into target.

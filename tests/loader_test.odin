@@ -123,3 +123,22 @@ give_hulls :: proc(car: ^sim.Car, hull: sim.Hull) {
 	for &hinge in car.hinges do hinge.hull = hull
 	for &mount in car.mounts do mount.hull = hull
 }
+
+// The host's small forms come back with their values, not a zeroed copy taken before the read.
+@(test)
+loader_returns_what_it_read :: proc(test: ^testing.T) {
+	defer free_all(context.temp_allocator)
+	folder := scratch_path("rbr-loader-return-test")
+	defer os.remove_all(folder)
+	os.make_directory_all(folder)
+	placement_path, cameras_path := fmt.tprintf("%s/gravel.forms", folder), fmt.tprintf("%s/cameras.forms", folder)
+	importer.write_file_whole(placement_path, transmute([]u8)string("(car-placement :centre-of-gravity (0.5 -1.25 0.25))\n"))
+	camera := "(car-camera :position (1 2 3) :target (1 0 3) :near 0.1 :field-of-view 1)"
+	importer.write_file_whole(cameras_path, transmute([]u8)fmt.tprintf("(car-cameras :bonnet %s :dashboard %s :driver %s)\n", camera, camera, camera))
+	placement, placement_error := dataset_loader.load_car_placement(placement_path, context.temp_allocator)
+	testing.expect_value(test, placement_error.problem, "")
+	testing.expect_value(test, placement.centre_of_gravity, [3]f32{0.5, -1.25, 0.25})
+	cameras, cameras_error := dataset_loader.load_car_cameras(cameras_path, context.temp_allocator)
+	testing.expect_value(test, cameras_error.problem, "")
+	testing.expect_value(test, cameras.driver.position, [3]f32{1, 2, 3})
+}
