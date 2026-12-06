@@ -1,6 +1,7 @@
 // The game: imports the player's RBR folder into the data folder on first run, then drives one car on a stage, or on
 // a flat gravel area without one.
-// usage: rbr [car] [surface] [stage], rbr --assets <folder> [car] [surface] [stage], or rbr --replay <drive file>
+// usage: rbr [car] [surface] [stage], rbr --assets <folder> [car] [surface] [stage], rbr --replay <drive file>, or
+// rbr --version|--license|--readme
 package front_end
 
 import "core:fmt"
@@ -25,11 +26,29 @@ ORBIT_DEADZONE :: 0.3
 // raylib's built-in list lacks this pad; the layout is the xpad driver's
 XPAD_MAPPING :: "030000006f0e00004c02000001010000,PDP Victrix Pro BFG,a:b0,b:b1,x:b2,y:b3,leftshoulder:b4,rightshoulder:b5,back:b6,start:b7,guide:b8,leftstick:b9,rightstick:b10,leftx:a0,lefty:a1,lefttrigger:a2,rightx:a3,righty:a4,righttrigger:a5,dpup:h0.1,dpright:h0.2,dpdown:h0.4,dpleft:h0.8,platform:Linux,"
 
-USAGE :: "usage: rbr [car] [surface] [stage, or a level .glb], rbr --assets <folder> [car] [surface] [stage], or rbr --replay <drive file>"
+USAGE :: "usage: rbr [car] [surface] [stage, or a level .glb], rbr --assets <folder> [car] [surface] [stage], rbr --replay <drive file>, or rbr --version|--license|--readme"
+
+VERSION :: #config(RBR_VERSION, "dev") // build.sh --version stamps it
+LICENSE_TEXT :: #load("../../LICENSE", string)
+README_TEXT :: #load("../../README.md", string)
 
 main :: proc() {
 	context.logger = log.create_console_logger(.Info, CONSOLE_LOG_OPTIONS)
+	attach_parent_console()
 	arguments := os.args[1:]
+	if len(arguments) == 1 {
+		switch arguments[0] {
+		case "--version":
+			fmt.println("rbr-native", VERSION)
+			return
+		case "--license":
+			fmt.print(LICENSE_TEXT)
+			return
+		case "--readme":
+			fmt.print(README_TEXT)
+			return
+		}
+	}
 	if len(arguments) == 2 && arguments[0] == "--replay" {
 		replay_drive(arguments[1])
 		return
