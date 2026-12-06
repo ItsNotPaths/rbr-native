@@ -110,7 +110,7 @@ car_model_refuses_broken_files :: proc(test: ^testing.T) {
 @(test)
 car_model_export_places_as_the_game_did :: proc(test: ^testing.T) {
 	defer free_all(context.temp_allocator)
-	root := fmt.tprintf("/dev/shm/rbr-car-model-test-%d", os.get_pid())
+	root := scratch_path("rbr-car-model-test")
 	defer os.remove_all(root)
 	game, out := fmt.tprintf("%s/game", root), fmt.tprintf("%s/out", root)
 	file := car_model_file()

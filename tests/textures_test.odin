@@ -10,7 +10,7 @@ import importer "../src/importer"
 @(test)
 textures_copy_every_dds_and_nothing_else :: proc(test: ^testing.T) {
 	defer free_all(context.temp_allocator)
-	root := fmt.tprintf("/dev/shm/rbr-textures-test-%d", os.get_pid())
+	root := scratch_path("rbr-textures-test")
 	defer os.remove_all(root)
 	game, out := fmt.tprintf("%s/game", root), fmt.tprintf("%s/out", root)
 	for folder in importer.CAR_FOLDERS do testing.expect(test, os.make_directory_all(fmt.tprintf("%s/Cars/%s/textures", game, folder)) == nil)
@@ -120,7 +120,7 @@ tga_refuses_short_and_huge_images :: proc(test: ^testing.T) {
 @(test)
 capped_read_refuses_a_longer_file :: proc(test: ^testing.T) {
 	defer free_all(context.temp_allocator)
-	path := fmt.tprintf("/dev/shm/rbr-capped-test-%d", os.get_pid())
+	path := scratch_path("rbr-capped-test")
 	defer os.remove(path)
 	put_file(test, path, "12345")
 

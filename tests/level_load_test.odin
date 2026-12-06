@@ -70,7 +70,7 @@ loader_refuses_broken_ground :: proc(test: ^testing.T) {
 level_loads_the_asked_surfaces_and_route :: proc(test: ^testing.T) {
 	context.allocator = context.temp_allocator
 	defer free_all(context.temp_allocator)
-	folder := fmt.tprintf("/dev/shm/rbr-level-test-%d", os.get_pid())
+	folder := scratch_path("rbr-level-test")
 	defer os.remove_all(folder)
 	testing.expect(test, os.make_directory_all(folder) == nil)
 

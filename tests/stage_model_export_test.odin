@@ -12,7 +12,7 @@ import "../src/gltf"
 @(test)
 stage_model_faces_up_sways_and_places_as_the_game_did :: proc(test: ^testing.T) {
 	defer free_all(context.temp_allocator)
-	root := fmt.tprintf("/dev/shm/rbr-stage-model-test-%d", os.get_pid())
+	root := scratch_path("rbr-stage-model-test")
 	defer os.remove_all(root)
 	game, out := stage_model_game(test, root)
 	testing.expect_value(test, importer.export_stage_models(game, out), importer.Export_Error.None)
@@ -66,7 +66,7 @@ stage_model_faces_up_sways_and_places_as_the_game_did :: proc(test: ^testing.T) 
 @(test)
 stage_model_refuses_a_stage_missing_its_default_textures :: proc(test: ^testing.T) {
 	defer free_all(context.temp_allocator)
-	root := fmt.tprintf("/dev/shm/rbr-stage-model-missing-%d", os.get_pid())
+	root := scratch_path("rbr-stage-model-missing")
 	defer os.remove_all(root)
 	game, out := stage_model_game(test, root)
 	testing.expect(test, os.remove(fmt.tprintf("%s/textures/track-1_o/dry/normal/t4.dds", out)) == nil)

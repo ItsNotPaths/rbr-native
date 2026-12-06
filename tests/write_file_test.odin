@@ -8,7 +8,7 @@ import importer "../src/importer"
 @(test)
 write_file_whole_replaces_and_cleans_up :: proc(test: ^testing.T) {
 	defer free_all(context.temp_allocator)
-	folder := fmt.tprintf("/dev/shm/rbr-write-test-%d", os.get_pid())
+	folder := scratch_path("rbr-write-test")
 	testing.expect(test, os.make_directory(folder) == nil)
 	defer os.remove_all(folder)
 	path := fmt.tprintf("%s/car.forms", folder)

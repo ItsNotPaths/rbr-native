@@ -206,7 +206,7 @@ car_forms_read_back_through_libforms :: proc(test: ^testing.T) {
 	defer free_all(context.temp_allocator)
 	archive := game_archive()
 	if archive == nil do return
-	folder := fmt.tprintf("/dev/shm/rbr-forms-test-%d", os.get_pid())
+	folder := scratch_path("rbr-forms-test")
 	defer os.remove_all(folder)
 	testing.expect(test, os.make_directory_all(fmt.tprintf("%s/cars/mg_zr", folder)) == nil)
 	cars := import_surfaces(test, archive, "mg_zr")

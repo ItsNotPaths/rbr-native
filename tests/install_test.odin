@@ -10,7 +10,7 @@ import install "../src/install"
 // A data folder holding earlier assets, stamped; heap paths, since import_assets frees the temp allocator.
 @(private = "file")
 make_installed :: proc(test: ^testing.T, name: string) -> (data_folder, assets, marker: string) {
-	data_folder = fmt.aprintf("/dev/shm/rbr-install-test-%s-%d", name, os.get_pid())
+	data_folder = scratch_path(fmt.tprintf("rbr-install-test-%s", name), context.allocator)
 	assets = install.assets_folder(data_folder)
 	marker = fmt.aprintf("%s/tyres.forms", assets)
 	testing.expect(test, importer.make_folder(assets))
@@ -64,7 +64,7 @@ install_cancelled_import_writes_nothing :: proc(test: ^testing.T) {
 @(test)
 install_assets_state_follows_the_stamp :: proc(test: ^testing.T) {
 	defer free_all(context.temp_allocator)
-	data_folder := fmt.tprintf("/dev/shm/rbr-install-test-state-%d", os.get_pid())
+	data_folder := scratch_path("rbr-install-test-state")
 	defer os.remove_all(data_folder)
 	assets := install.assets_folder(data_folder, context.temp_allocator)
 	stamp := fmt.tprintf("%s/%s", assets, dataset.DATASET_VERSION_FILE)
@@ -82,7 +82,7 @@ install_assets_state_follows_the_stamp :: proc(test: ^testing.T) {
 @(test)
 install_game_folder_from_a_drop :: proc(test: ^testing.T) {
 	defer free_all(context.temp_allocator)
-	data_folder := fmt.tprintf("/dev/shm/rbr-install-test-drop-%d", os.get_pid())
+	data_folder := scratch_path("rbr-install-test-drop")
 	defer os.remove_all(data_folder)
 	game := fmt.tprintf("%s/Richard Burns Rally", data_folder)
 	testing.expect(test, importer.make_folder(game))

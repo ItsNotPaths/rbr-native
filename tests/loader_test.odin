@@ -27,7 +27,7 @@ loader_reads_back_what_the_importer_wrote :: proc(test: ^testing.T) {
 	defer free_all(context.temp_allocator)
 	archive := game_archive()
 	if archive == nil do return
-	folder := fmt.tprintf("/dev/shm/rbr-loader-test-%d", os.get_pid())
+	folder := scratch_path("rbr-loader-test")
 	defer os.remove_all(folder)
 	for car in ([]string{"c_xsara", "mg_zr"}) {
 		cars := import_surfaces(test, archive, car)
@@ -82,7 +82,7 @@ loader_names_what_will_not_read :: proc(test: ^testing.T) {
 	defer free_all(context.temp_allocator)
 	archive := game_archive()
 	if archive == nil do return
-	folder := fmt.tprintf("/dev/shm/rbr-loader-bad-%d", os.get_pid())
+	folder := scratch_path("rbr-loader-bad")
 	defer os.remove_all(folder)
 	cars := import_surfaces(test, archive, "c_xsara")
 	hull, _ := importer.import_hull({cube_hull()}, {}, context.temp_allocator)
