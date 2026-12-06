@@ -3,7 +3,7 @@ package tests
 import "core:slice"
 import "core:strings"
 import "core:testing"
-import importer "../import"
+import importer "../src/importer"
 import sim "../vendor/gravlparty/sim/rbr"
 
 // A 2 m cube as the .sgc holds it: corner i at x, y, z = bits 0, 1, 2 of i in the car frame, stored with y and z

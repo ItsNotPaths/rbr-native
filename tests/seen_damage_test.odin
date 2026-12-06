@@ -1,8 +1,8 @@
 package tests
 
 import "core:testing"
-import dataset "../dataset"
-import host "../host"
+import dataset "../src/dataset"
+import host "../src/host"
 import sim "../vendor/gravlparty/sim/rbr"
 
 // zone 1: the body, denting 2 and 3 a little and reaching zone 20 at 0.5; zone 20: the windscreen's left half and the

@@ -4,7 +4,7 @@ import "core:encoding/endian"
 import "core:os"
 import "core:slice"
 import "core:testing"
-import importer "../import"
+import importer "../src/importer"
 
 @(test)
 render_ground_chunks_keep_their_slice_textures_and_detail :: proc(test: ^testing.T) {

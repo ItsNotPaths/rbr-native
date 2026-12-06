@@ -1,11 +1,11 @@
 package tests
 
 import "core:encoding/endian"
-import "../exe"
+import "../src/exe_emulator"
 import "core:slice"
 import "core:testing"
-import "../dataset"
-import importer "../import"
+import "../src/dataset"
+import importer "../src/importer"
 
 @(test)
 ground_triangle_keeps_its_surface_data :: proc(test: ^testing.T) {
@@ -352,7 +352,7 @@ surface_names_come_from_the_exe :: proc(test: ^testing.T) {
 	defer free_all(context.temp_allocator)
 	run := game_exe()
 	if run == nil do return
-	defer exe.close(run)
+	defer exe_emulator.close(run)
 	reader := importer.Field_Reader{"exe", make([dynamic]string, context.temp_allocator)}
 	names := importer.extract_surface_names(run, &reader)
 	testing.expect_value(test, len(reader.problems), 0)

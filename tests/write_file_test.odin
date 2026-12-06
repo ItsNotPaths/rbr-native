@@ -3,7 +3,7 @@ package tests
 import "core:fmt"
 import "core:os"
 import "core:testing"
-import importer "../import"
+import importer "../src/importer"
 
 @(test)
 write_file_whole_replaces_and_cleans_up :: proc(test: ^testing.T) {

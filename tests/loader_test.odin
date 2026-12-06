@@ -5,8 +5,8 @@ import "core:os"
 import "core:reflect"
 import "core:strings"
 import "core:testing"
-import importer "../import"
-import loader "../loader"
+import importer "../src/importer"
+import "../src/dataset_loader"
 import sim "../vendor/gravlparty/sim/rbr"
 
 // A car's files as rbr-import writes them, in a fresh folder; the path of its surface file.
@@ -40,7 +40,7 @@ loader_reads_back_what_the_importer_wrote :: proc(test: ^testing.T) {
 		hull, _ := importer.import_hull({cube_hull()}, {}, context.temp_allocator)
 		for &surface in cars do give_hulls(&surface, hull)
 		path := write_car_files(folder, car, cars, 2)
-		loaded, error := loader.load_car(path, context.temp_allocator)
+		loaded, error := dataset_loader.load_car(path, context.temp_allocator)
 		testing.expectf(test, error.problem == "", "%s", error.problem)
 		expected := cars[2]
 		expected.engine.work = sim.build_work_table(expected.engine.geometry)
@@ -72,7 +72,7 @@ loader_reads_back_what_the_importer_wrote :: proc(test: ^testing.T) {
 	builder := strings.builder_make(context.temp_allocator)
 	importer.write_forms(&builder, tyres)
 	importer.write_file_whole(tyres_path, builder.buf[:])
-	loaded_tyres, error := loader.load_tyres(tyres_path, context.temp_allocator)
+	loaded_tyres, error := dataset_loader.load_tyres(tyres_path, context.temp_allocator)
 	testing.expectf(test, error.problem == "", "%s", error.problem)
 	testing.expect(test, loaded_tyres == tyres)
 }
@@ -95,7 +95,7 @@ loader_names_what_will_not_read :: proc(test: ^testing.T) {
 	edges := strings.index(string(shared), ":edges")
 	first := edges + strings.index(string(shared[edges:]), ":points (") + len(":points (")
 	importer.write_file_whole(shared_path, transmute([]u8)strings.concatenate({string(shared[:first]), "99 ", string(shared[first + 2:])}, context.temp_allocator))
-	_, hull_error := loader.load_car(path, context.temp_allocator)
+	_, hull_error := dataset_loader.load_car(path, context.temp_allocator)
 	testing.expectf(test, strings.contains(hull_error.problem, "hull: an edge names a point"), "%q", hull_error.problem)
 	importer.write_file_whole(shared_path, shared)
 	cases := []struct {
@@ -111,7 +111,7 @@ loader_names_what_will_not_read :: proc(test: ^testing.T) {
 	for item in cases {
 		text, _ := strings.replace(string(good), item.from, item.to, 1, context.temp_allocator)
 		importer.write_file_whole(path, transmute([]u8)text)
-		_, error := loader.load_car(path, context.temp_allocator)
+		_, error := dataset_loader.load_car(path, context.temp_allocator)
 		testing.expectf(test, strings.contains(error.problem, item.expected), "%q gave %q", item.to, error.problem)
 	}
 }

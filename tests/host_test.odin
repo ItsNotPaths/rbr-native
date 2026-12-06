@@ -1,7 +1,7 @@
 package tests
 
 import "core:testing"
-import host "../host"
+import host "../src/host"
 import sim "../vendor/gravlparty/sim/rbr"
 
 @(test)

@@ -3,7 +3,7 @@ package tests
 import "core:encoding/endian"
 import "core:encoding/json"
 import "core:testing"
-import "../import/gltf"
+import "../src/gltf"
 
 @(test)
 glb_frames_its_chunks :: proc(test: ^testing.T) {

@@ -1,7 +1,7 @@
 package tests
 
 import "core:testing"
-import host "../host"
+import host "../src/host"
 import sim "../vendor/gravlparty/sim/rbr"
 
 STAGE_LINES :: sim.Stage_Lines{start = 10, finish = 200, splits = {0 = 100}, split_count = 1}

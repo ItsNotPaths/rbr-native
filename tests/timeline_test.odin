@@ -2,8 +2,8 @@ package tests
 
 import "core:slice"
 import "core:testing"
-import dataset "../dataset"
-import host "../host"
+import dataset "../src/dataset"
+import host "../src/host"
 import sim "../vendor/gravlparty/sim/rbr"
 
 TIMELINE_TICKS :: 120

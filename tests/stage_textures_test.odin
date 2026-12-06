@@ -3,7 +3,7 @@ package tests
 
 import "core:slice"
 import "core:testing"
-import importer "../import"
+import importer "../src/importer"
 
 @(test)
 texture_renames_read_pairs_and_refuse_broken_files :: proc(test: ^testing.T) {

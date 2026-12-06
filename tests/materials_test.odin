@@ -1,7 +1,7 @@
 package tests
 
 import "core:testing"
-import importer "../import"
+import importer "../src/importer"
 import sim "../vendor/gravlparty/sim/rbr"
 
 MATERIALS_SAMPLE :: `(("PhysicsEngine"

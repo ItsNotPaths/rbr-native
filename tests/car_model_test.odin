@@ -7,8 +7,8 @@ import "core:math"
 import "core:os"
 import "core:slice"
 import "core:testing"
-import importer "../import"
-import "../import/gltf"
+import importer "../src/importer"
+import "../src/gltf"
 
 @(test)
 car_model_reads_the_tree_and_meshes :: proc(test: ^testing.T) {

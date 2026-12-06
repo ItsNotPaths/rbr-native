@@ -7,7 +7,7 @@ import "core:os"
 import "core:strings"
 import "core:testing"
 import forms "../vendor/forms/libforms/src"
-import importer "../import"
+import importer "../src/importer"
 import sim "../vendor/gravlparty/sim/rbr"
 
 close_to :: proc(value, expected: [3]f32) -> bool {

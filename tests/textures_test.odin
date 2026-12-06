@@ -5,7 +5,7 @@ import "core:fmt"
 import "core:os"
 import "core:slice"
 import "core:testing"
-import importer "../import"
+import importer "../src/importer"
 
 @(test)
 textures_copy_every_dds_and_nothing_else :: proc(test: ^testing.T) {

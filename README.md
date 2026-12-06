@@ -9,14 +9,20 @@ gravlparty (`sim/rbr/`), which is vendored and never edited here. The line betwe
 
 ## Layout
 
-- `import/`: `rbr-import <game> <out>`, the game's files to glb, dds, levels and the car dataset.
-- `dataset/`: the files rbr-import writes and the loader reads.
-- `exe/`: the player's exe in Unicorn, to run its functions and find its data by byte pattern.
-- `loader/`: those files into step values (libforms); a level as one standard glb too.
-- `levelgen/`: `rbr-levelgen <out.glb>`, a test ground as one standard glb level.
+Every package is under `src/`:
+
+- `importer/`: `rbr-import <game> <out>`, the game's files to glb, dds, levels and the car dataset.
+- `gltf/`: glb reading and writing.
+- `dataset/`: the files rbr-import writes and the dataset loader reads.
+- `exe_emulator/`: the player's exe in Unicorn, to run its functions and find its data by byte pattern.
+- `unicorn/`: the Unicorn binding.
+- `dataset_loader/`: those files into step values (libforms); a level as one standard glb too.
+- `test_ground/`: `rbr-levelgen <out.glb>`, a test ground as one standard glb level.
 - `scene/`: the frame scene types of `docs/scene.md`, the standard for assets, levels and drawing.
 - `host/`: the session, the fixed tick loop and the rules that answer the step; no window.
 - `demo/`: the raylib demo, on host/.
+- `drive_compare/`: `drive-compare record|compare <out>`, scripted drives recorded and compared after a change to
+  the step.
 
 ## Build
 
@@ -32,7 +38,7 @@ build/demo <out> [car] [surface] [stage, or a level .glb]
 build/demo --replay <drive file>
 ```
 
-Recorded drives go in `build/drives`.
+Recorded demo drives go in `build/drives`, drive-compare's records in `build/drive_records`.
 
 ## Data
 

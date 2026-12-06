@@ -6,7 +6,7 @@ import "core:hash"
 import "core:mem"
 import "core:strings"
 import "core:testing"
-import importer "../import"
+import importer "../src/importer"
 
 Zip_Member :: struct {
 	name:     string,

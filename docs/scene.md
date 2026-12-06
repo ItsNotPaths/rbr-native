@@ -137,7 +137,7 @@ A level made by hand or by a tool (`rbr-levelgen`) is one standard glb, with no 
 
 ## 3. Frame scene
 
-Plain data in one block (`scene/scene.odin`). It builds on openwavu's `ow_scene.h` (version 2), with three changes:
+Plain data in one block (`src/scene/scene.odin`). It builds on openwavu's `ow_scene.h` (version 2), with three changes:
 it uses glTF's names and units, it finds parts by name, and no 0 or empty value stands for something else.
 
 - **Header**: version, then the size of each struct as the sender built it. Fields are only ever added at

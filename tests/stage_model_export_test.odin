@@ -6,8 +6,8 @@ import "core:fmt"
 import "core:os"
 import "core:slice"
 import "core:testing"
-import importer "../import"
-import "../import/gltf"
+import importer "../src/importer"
+import "../src/gltf"
 
 @(test)
 stage_model_faces_up_sways_and_places_as_the_game_did :: proc(test: ^testing.T) {

@@ -2,7 +2,7 @@ package tests
 
 import "core:strings"
 import "core:testing"
-import importer "../import"
+import importer "../src/importer"
 
 // a word or number; lists are compared by their items
 same_word :: proc(value, expected: importer.Lsp_Value) -> bool {

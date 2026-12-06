@@ -1,10 +1,10 @@
 package tests
 
 import "core:math"
-import "../exe"
+import "../src/exe_emulator"
 import "core:math/linalg"
 import "core:testing"
-import importer "../import"
+import importer "../src/importer"
 import sim "../vendor/gravlparty/sim/rbr"
 
 // A 400 m square of gravel at height 0.
@@ -22,7 +22,7 @@ built_xsara :: proc(test: ^testing.T) -> (car: ^sim.Car, tyre: sim.Tyre, built: 
 	archive := game_archive()
 	run := game_exe()
 	if archive == nil || run == nil do return
-	defer exe.close(run)
+	defer exe_emulator.close(run)
 	reader := importer.Field_Reader{"xsara", make([dynamic]string, context.temp_allocator)}
 	car = new(sim.Car, context.temp_allocator)
 	importer.extract_engine(run, &car.engine, &reader)

@@ -2,7 +2,7 @@ package tests
 
 import "core:strings"
 import "core:testing"
-import importer "../import"
+import importer "../src/importer"
 import forms "../vendor/forms/libforms/src"
 import sim "../vendor/gravlparty/sim/rbr"
 

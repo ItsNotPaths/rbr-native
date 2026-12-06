@@ -1,7 +1,7 @@
 package tests
 
 import "core:testing"
-import importer "../import"
+import importer "../src/importer"
 
 load :: proc(table: ^importer.Def_Table, text: string) -> importer.Def_Error {
 	file, error := importer.read_lsp(text, context.temp_allocator)

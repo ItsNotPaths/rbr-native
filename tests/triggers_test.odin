@@ -2,8 +2,8 @@ package tests
 
 import "core:math/linalg"
 import "core:testing"
-import "../dataset"
-import loader "../loader"
+import "../src/dataset"
+import "../src/dataset_loader"
 import sim "../vendor/gravlparty/sim/rbr"
 
 @(test)
@@ -19,7 +19,7 @@ soft_triggers_turn_and_scale_with_their_placement_but_spheres_keep_their_radius 
 		{name = "bush", body = "GENERIC", soft = dataset.Soft_Volume{dataset.Soft_Sphere{{1, 0, 0}, 1.5}, "bush", 0, 50}, placements = placements},
 	}
 	triggers := make([dynamic]sim.Trigger, context.temp_allocator)
-	testing.expect_value(test, loader.add_triggers(&triggers, {shapes}, bodies), "")
+	testing.expect_value(test, dataset_loader.add_triggers(&triggers, {shapes}, bodies), "")
 	testing.expect_value(test, len(triggers), 2)
 	box := triggers[0].shape.(sim.Oriented_Box)
 	testing.expect_value(test, triggers[0].name, "spectators")
@@ -33,5 +33,5 @@ soft_triggers_turn_and_scale_with_their_placement_but_spheres_keep_their_radius 
 	// a prop that moves never has one
 	shapes[0].body = "TRAFFIC_CONE"
 	clear(&triggers)
-	testing.expect(test, loader.add_triggers(&triggers, {shapes}, bodies) != "")
+	testing.expect(test, dataset_loader.add_triggers(&triggers, {shapes}, bodies) != "")
 }
