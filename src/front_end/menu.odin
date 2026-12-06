@@ -1,5 +1,6 @@
-// The debug menu: a car, then a stage, each picked from a plain list by the names the game shows; the flat area asks
-// for its road too. A stage's road picks the car's setup and tyres. Escape in a drive comes back here, picks kept.
+// The debug menu: drive or sound. Drive picks a car, then a stage, each from a plain list by the names the game shows;
+// the flat area asks for its road too. A stage's road picks the car's setup and tyres. Sound sets the volumes, kept
+// for the run only. Escape in a drive comes back here, picks kept.
 package front_end
 
 import "core:fmt"
@@ -9,22 +10,34 @@ import "core:strings"
 import "../dataset"
 import dataset_loader "../dataset_loader"
 import host "../host"
+import "../sound"
 import sim "../../vendor/gravlparty/sim/rbr"
 
 Menu_Screen :: enum {
+	Main,
 	Car,
 	Stage,
 	Road, // the flat area's
+	Sound,
 }
 
 MENU_TITLES := [Menu_Screen]cstring {
+	.Main  = "rbr",
 	.Car   = "Car",
 	.Stage = "Stage",
 	.Road  = "Road",
+	.Sound = "Sound",
 }
+
+// the screens a drive's picks run through, each shown above the next
+DRIVE_PICKS :: [?]Menu_Screen{.Car, .Stage, .Road}
+MAIN_ROWS := []string{"Drive", "Sound"}
+VOLUME_ROWS := []string{"Engine", "Effects", "Tyres"}
+VOLUME_STEP :: 0.05 // the original's sliders'
 
 FLAT_AREA :: "Flat area" // the stage list's first row, for no stage
 MENU_HINT :: "up/down move   enter/A pick   backspace/B back   escape leaves"
+SOUND_HINT :: "up/down move   left/right change   backspace/B back"
 MENU_BACKGROUND :: [4]u8{30, 34, 40, 255}
 MENU_LIT :: [4]u8{200, 170, 60, 255} // the cursor's row
 MENU_LEFT :: 40 // px
@@ -50,6 +63,7 @@ Menu :: struct {
 	screen:  Menu_Screen,
 	cursors: [Menu_Screen]int, // kept through a drive
 	notice:  strings.Builder, // why the last pick or drive would not start
+	volumes: sound.Volumes,
 }
 
 // The assets' cars and stages by their names, the cursors on the setup's.
@@ -76,11 +90,16 @@ open_menu :: proc(setup: host.Session_Setup) -> (menu: Menu) {
 		menu.details[.Stage][index + 1] = folder
 	}
 	menu.labels[.Road] = slice.enumerated_array(&dataset.ROAD_SURFACE_NAMES)
+	menu.labels[.Main], menu.labels[.Sound] = MAIN_ROWS, VOLUME_ROWS
+	menu.details[.Sound] = make([]string, len(VOLUME_ROWS))
+	menu.volumes = sound.DEFAULT_VOLUMES
 	stage, staged := setup.stage.?
 	menu.cursors = {
+		.Main  = 0,
 		.Car   = row_of(menu.cars, setup.car),
 		.Stage = row_of(menu.details[.Stage], stage) if staged else 0,
 		.Road  = int(road_of(setup.tyre)),
+		.Sound = 0,
 	}
 	menu.notice = strings.builder_make()
 	return
@@ -110,9 +129,16 @@ menu_screen :: proc(gpu: ^Gpu, input: ^Input, menu: ^Menu) -> bool {
 		}
 		pick := len(rows) > 0 && (key_pressed(input, .RETURN) || key_pressed(input, .KP_ENTER) || pad_pressed(input, .SOUTH) || pad_pressed(input, .START))
 		back := key_pressed(input, .ESCAPE) || key_pressed(input, .BACKSPACE) || pad_pressed(input, .EAST) || pad_pressed(input, .BACK)
-		if key_pressed(input, .ESCAPE) && menu.screen == .Car do return false
+		if key_pressed(input, .ESCAPE) && menu.screen == .Main do return false
+		if menu.screen == .Sound {
+			change: f32 = 0
+			if key_pressed(input, .LEFT) || pad_pressed(input, .DPAD_LEFT) do change = -VOLUME_STEP
+			if key_pressed(input, .RIGHT) || pad_pressed(input, .DPAD_RIGHT) do change = VOLUME_STEP
+			volume := volume_of(&menu.volumes, cursor^)
+			volume^ = clamp(volume^ + change, 0, 1)
+		}
 		leaving := pick && pick_row(menu)
-		if back && menu.screen != .Car do menu.screen = .Car if menu.screen == .Stage else .Stage
+		if back do menu.screen = screen_before(menu.screen)
 		draw_menu(gpu, menu, leaving)
 		free_all(context.temp_allocator)
 		if leaving do return true
@@ -125,6 +151,8 @@ menu_screen :: proc(gpu: ^Gpu, input: ^Input, menu: ^Menu) -> bool {
 pick_row :: proc(menu: ^Menu) -> bool {
 	strings.builder_reset(&menu.notice)
 	switch menu.screen {
+	case .Main:
+		menu.screen = menu.cursors[.Main] == 0 ? .Car : .Sound
 	case .Car:
 		menu.screen = .Stage
 	case .Stage:
@@ -137,8 +165,35 @@ pick_row :: proc(menu: ^Menu) -> bool {
 		return !unusable
 	case .Road:
 		return true
+	case .Sound:
 	}
 	return false
+}
+
+// Where back goes from a screen.
+@(private = "file")
+screen_before :: proc(screen: Menu_Screen) -> Menu_Screen {
+	switch screen {
+	case .Main, .Car, .Sound:
+		return .Main
+	case .Stage:
+		return .Car
+	case .Road:
+		return .Stage
+	}
+	return .Main
+}
+
+// The volume a sound row sets, by VOLUME_ROWS.
+@(private = "file")
+volume_of :: proc(volumes: ^sound.Volumes, row: int) -> ^f32 {
+	switch row {
+	case 0:
+		return &volumes.engine
+	case 1:
+		return &volumes.effects
+	}
+	return &volumes.tyres
 }
 
 // "<name>, <conditions>", as much of it as the header has; the folder without a name.
@@ -167,10 +222,13 @@ draw_menu :: proc(gpu: ^Gpu, menu: ^Menu, loading: bool) {
 	y: f32 = 40
 	draw_text(gpu, MENU_TITLES[menu.screen], MENU_LEFT, y, MENU_TITLE_SIZE, WHITE)
 	y += 1.5 * MENU_LINE
-	for screen in Menu_Screen {
-		if screen >= menu.screen do break
+	for screen in DRIVE_PICKS {
+		if screen >= menu.screen || menu.screen == .Sound do break
 		draw_text(gpu, fmt.ctprintf("%s: %s", MENU_TITLES[screen], menu.labels[screen][menu.cursors[screen]]), MENU_LEFT, y, MENU_ROW_SIZE, GREY)
 		y += MENU_LINE
+	}
+	if menu.screen == .Sound {
+		for _, row in VOLUME_ROWS do menu.details[.Sound][row] = fmt.tprintf("%.0f%%", volume_of(&menu.volumes, row)^ * 100)
 	}
 	y += MENU_LINE / 2
 	rows, details := menu.labels[menu.screen], menu.details[menu.screen]
@@ -188,7 +246,7 @@ draw_menu :: proc(gpu: ^Gpu, menu: ^Menu, loading: bool) {
 	status := strings.to_string(menu.notice)
 	if loading do status = "loading..."
 	draw_text(gpu, fmt.ctprintf("%s", status), MENU_LEFT, size.y - 2.5 * MENU_LINE, MENU_ROW_SIZE, MENU_LIT)
-	draw_text(gpu, MENU_HINT, MENU_LEFT, size.y - 1.5 * MENU_LINE, MENU_ROW_SIZE, GREY)
+	draw_text(gpu, SOUND_HINT if menu.screen == .Sound else MENU_HINT, MENU_LEFT, size.y - 1.5 * MENU_LINE, MENU_ROW_SIZE, GREY)
 	present(gpu)
 }
 

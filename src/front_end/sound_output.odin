@@ -22,7 +22,7 @@ Car_Sound :: struct {
 
 // The local car's sound on the default device; none when there is no device or the dataset lacks it, and the drive
 // goes on silent.
-open_car_sound :: proc(session: ^host.Session) -> Maybe(Car_Sound) {
+open_car_sound :: proc(session: ^host.Session, volumes: sound.Volumes) -> Maybe(Car_Sound) {
 	bank := new(sound.Car_Bank)
 	problem: string
 	bank^, problem = sound.load_car_bank(session.setup.assets, session.setup.car, session.surface_names)
@@ -42,7 +42,7 @@ open_car_sound :: proc(session: ^host.Session) -> Maybe(Car_Sound) {
 		return nil
 	}
 	sdl.ResumeAudioStreamDevice(stream)
-	result := Car_Sound{stream = stream, bank = bank, mixer = {volumes = sound.DEFAULT_VOLUMES}, ticks = session.world.ticks}
+	result := Car_Sound{stream = stream, bank = bank, mixer = {volumes = volumes}, ticks = session.world.ticks}
 	result.voices = sound.start_car_voices(bank)
 	return result
 }

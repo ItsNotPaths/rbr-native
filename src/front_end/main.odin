@@ -16,6 +16,7 @@ import "core:time"
 import sdl "vendor:sdl3"
 import camera "../camera"
 import "../dataset"
+import "../sound"
 import dataset_loader "../dataset_loader"
 import host "../host"
 import importer "../importer"
@@ -86,7 +87,7 @@ main :: proc() {
 
 // A drive, then the menu says why it would not start, if it did not; false once the window closes.
 drive_from_menu :: proc(gpu: ^Gpu, input: ^Input, menu: ^Menu, setup: host.Session_Setup, data_folder: string) -> bool {
-	window_open, problem := drive(gpu, input, setup, data_folder)
+	window_open, problem := drive(gpu, input, setup, menu.volumes, data_folder)
 	if problem != "" do log.error(problem)
 	strings.builder_reset(&menu.notice)
 	strings.write_string(&menu.notice, problem)
@@ -133,7 +134,7 @@ exit_with :: proc(problem: string) -> ! {
 
 // Until Escape or the window closes: the session's car under the player's controls, drawn. Everything it loads is
 // in its own memory and released when it ends; the problem, in the scratch memory, when it would not start.
-drive :: proc(gpu: ^Gpu, input: ^Input, setup: host.Session_Setup, data_folder: string) -> (window_open: bool, problem: string) {
+drive :: proc(gpu: ^Gpu, input: ^Input, setup: host.Session_Setup, volumes: sound.Volumes, data_folder: string) -> (window_open: bool, problem: string) {
 	arena: virtual.Arena
 	if virtual.arena_init_growing(&arena) != nil do return true, "no memory for a drive"
 	defer virtual.arena_destroy(&arena)
@@ -174,7 +175,7 @@ drive :: proc(gpu: ^Gpu, input: ^Input, setup: host.Session_Setup, data_folder: 
 	free_camera: Maybe(Free_Camera)
 	crash: Maybe(Crash_Replay)
 
-	car_sound := open_car_sound(session)
+	car_sound := open_car_sound(session, volumes)
 	defer if playing, has_sound := &car_sound.?; has_sound do close_car_sound(playing)
 	steering: f32
 	diagnostics := Diagnostics{shown = true}
