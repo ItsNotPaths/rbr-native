@@ -55,7 +55,9 @@ jobs:
       - name: rbr.exe is windowed, and still prints
         run: |
           dumpbin //headers build/rbr.exe | grep -q "(Windows GUI)"
-          build/rbr.exe --version | tee /dev/stderr | grep -q "^rbr-native "
+          build/rbr.exe --version > version.txt
+          cat version.txt
+          grep -q "^rbr-native " version.txt
       - run: odin run tests/unicorn_process -vet -strict-style -linker:lld -out:build/unicorn_process.exe
       - id: drive_hash
         run: echo "lines=$(build/drive-hash.exe | tr -d '\r' | paste -sd,)" >> "$GITHUB_OUTPUT"
