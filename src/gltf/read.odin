@@ -62,6 +62,8 @@ Read_Gltf :: struct {
 				straight_time: Maybe(f32), // a driver's clip: s of the hands on the straight wheel
 				steering_lock: Maybe(f32), // rad the clip's wheel turns at each lock
 				loop_time:     Maybe(f32), // a clip played over and over, s
+				lever_times:   Maybe(Read_Lever_Times), // a driver's clip
+				hand_curves:   Maybe(Read_Hand_Curves), // a driver's clip
 			},
 		},
 	},
@@ -70,6 +72,30 @@ Read_Gltf :: struct {
 				shapes: []Read_Shape,
 			}) `json:"KHR_implicit_shapes"`,
 	},
+}
+
+// s into the driver's clip of the right hand's pose at each lever.
+Read_Lever_Times :: struct {
+	gear, gear_pushed, handbrake, handbrake_pulled: f32,
+}
+
+// The driver's right hand's moves between the wheel, the gear lever and the handbrake.
+Read_Hand_Curves :: struct {
+	wheel_to_gear:                 Read_Hand_Curve,
+	gear_to_gear_pushed:           Read_Hand_Curve,
+	wheel_to_handbrake:            Read_Hand_Curve,
+	handbrake_to_handbrake_pulled: Read_Hand_Curve,
+	gear_to_handbrake:             Read_Hand_Curve,
+	wheel_gear:                    Read_Hand_Curve, // the mime of a car with no gear lever points: the hand stays on the wheel
+}
+
+// A Hermite curve of the hand and one of the lower arm, which bends the elbow; the fingers' clip times along it.
+Read_Hand_Curve :: struct {
+	length:                        f32, // s the hand takes
+	finger_start_time:             f32, // s into the clip, at the curve's start
+	finger_end_time:               f32,
+	hand_leaving, hand_arriving:   [3]f32, // m, glTF's frame, the tangents at the curve's start and end
+	elbow_leaving, elbow_arriving: [3]f32,
 }
 
 // A shape of KHR_implicit_shapes, at the origin of the node that names it.

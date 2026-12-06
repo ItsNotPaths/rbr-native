@@ -28,7 +28,7 @@ RIGID_SLACK :: 0.05 // an axis of a key's turn this far from unit length is not 
 
 PERSON_SCALE :: 0.001 // m per mm: the people were made in millimetres, the cars in metres
 
-// (hole people-export :tags asset :sev unchecked :needs (glb-writer)) SGS/<file>.sgs and SGA/<file>.sga to people/<name>.glb: the skeleton's nodes under a root `person` at the file's own pose, the one mesh skinned to the B_ bones with inverse bind matrices from its bind table, the clip as the animation `clip` (its keys from time 0, as translation, rotation and scale; extras.rbr.straight_time and steering_lock for the driver from Misc/LM_Driver.ini, loop_time for the co-driver), metres, glTF's frame; the IK records are left out. Triangles on the few vertices with no bone, which the game drew at the origin, are dropped.
+// (hole people-export :tags asset :sev unchecked :needs (glb-writer)) SGS/<file>.sgs and SGA/<file>.sga to people/<name>.glb: the skeleton's nodes under a root `person` at the file's own pose, the one mesh skinned to the B_ bones with inverse bind matrices from its bind table, the clip as the animation `clip` (its keys from time 0, as translation, rotation and scale; extras.rbr.straight_time, steering_lock, lever_times and hand_curves (the right hand's moves to the gear lever and the handbrake) for the driver from Misc/LM_Driver.ini, loop_time for the co-driver), metres, glTF's frame; the IK records are left out. Triangles on the few vertices with no bone, which the game drew at the origin, are dropped.
 export_people :: proc(game_directory, output_directory: string, progress: ^Export_Progress) -> Export_Error {
 	archive, archive_error := read_rbz(path_join(game_directory, "misc.rbz"), context.temp_allocator)
 	if archive_error != .None do return car_model_problem("misc.rbz", "rbz", archive_error)
@@ -43,32 +43,120 @@ export_people :: proc(game_directory, output_directory: string, progress: ^Expor
 	return .None
 }
 
-// How the driver's clip follows the wheel, from Misc/LM_Driver.ini.
-@(private = "file")
+// How the driver's clip follows the wheel and takes the right hand to the gear lever and the handbrake, from
+// Misc/LM_Driver.ini.
 Driver_Steering :: struct {
 	straight_time: f32, // s, the hands on the straight wheel (the Normal frame); none and twice it, at each lock
 	lock:          f32, // rad the wheel turns at each lock in the clip
+	lever_times:   [len(LEVER_FRAMES)]f32, // s into the clip, the right hand's pose at each lever
+	hand_curves:   [len(HAND_CURVES)]Hand_Curve_Shape,
+}
+
+// A move of the right hand: its time, the clip times its fingers go through, its Hermite tangents.
+Hand_Curve_Shape :: struct {
+	length:                        f32, // s
+	finger_start_time:             f32, // s into the clip
+	finger_end_time:               f32,
+	hand_leaving, hand_arriving:   [3]f32, // m, glTF's frame, at the curve's start and end
+	elbow_leaving, elbow_arriving: [3]f32,
+}
+
+// The [Animation Frames] key of the right hand's pose at each lever, by its name in the extras.
+LEVER_FRAMES :: [?]struct {
+	extras, frame: string,
+}{{"gear", "Gear"}, {"gear_pushed", "Gear Pushed"}, {"handbrake", "Handbrake"}, {"handbrake_pulled", "Handbrake Pulled"}}
+
+Tangent_Keys :: struct {
+	leaving, arriving: string,
+}
+
+// The keys of each move of the right hand, by its name in the extras: its [Animation Lengths] length, the
+// [Animation Frames] its fingers go from and to, and its [Animation Tangents] after "Hand " or "Elbow ".
+HAND_CURVES := [?]struct {
+	extras, length, start_frame, end_frame: string,
+	tangents:                               Maybe(Tangent_Keys), // none: the mime's, which keeps the hand on the wheel
+}{
+	{"wheel_to_gear", "From Steeringwheel to Gear", "Gear Start", "Gear", Tangent_Keys{"From Steeringwheel", "From Gear to Steeringwheel"}},
+	{"gear_to_gear_pushed", "From Gear to Gear Pushed", "Gear", "Gear Pushed", Tangent_Keys{"From Gear to Gear Pushed", "From Gear Pushed to Gear"}},
+	{"wheel_to_handbrake", "From Steeringwheel to Handbrake", "Handbrake Start", "Handbrake", Tangent_Keys{"From Steeringwheel", "From Handbrake to Steeringwheel"}},
+	{"handbrake_to_handbrake_pulled", "From Handbrake to Handbrake Pulled", "Handbrake", "Handbrake Pulled", Tangent_Keys{"From Handbrake to Handbrake Pulled", "From Handbrake Pulled to Handbrake"}},
+	{"gear_to_handbrake", "From Gear to Handbrake", "Gear to Handbrake", "Handbrake from Gear", Tangent_Keys{"From Gear to Handbrake", "From Handbrake to Gear"}},
+	{"wheel_gear", "Steeringwheel Gear", "Steeringwheel Gear Start", "Steeringwheel Gear", nil},
 }
 
 @(private = "file")
 driver_steering :: proc(archive: []Rbz_Entry) -> (steering: Driver_Steering, error: Export_Error) {
 	for entry in archive {
 		if entry.name != "Misc/LM_Driver.ini" do continue
-		sections, parse_error := ini.load_map_from_string(string(entry.data), context.temp_allocator)
-		if parse_error != nil do break
-		frame, has_frame := padded_ini_number(sections, "Animation Frames", "Normal")
-		degrees, has_degrees := padded_ini_number(sections, "Settings", "Max Steeringwheel degrees")
-		if has_frame && has_degrees do return {frame / CLIP_KEYS_PER_SECOND, math.to_radians(degrees)}, .None
+		if read, found := read_driver_steering(string(entry.data)); found do return read, .None
+		break
 	}
-	log.warn("misc.rbz: Misc/LM_Driver.ini lacks [Animation Frames] Normal or [Settings] Max Steeringwheel degrees")
+	log.warn("misc.rbz: Misc/LM_Driver.ini is missing, lacks a key the driver's clip needs, or has a bad value")
 	return {}, .Bad_Input
+}
+
+// LM_Driver.ini's text; false when a key is missing or its value is no finite number, or a length is not above 0.
+read_driver_steering :: proc(text: string) -> (steering: Driver_Steering, found: bool) {
+	sections, parse_error := ini.load_map_from_string(text, context.temp_allocator)
+	if parse_error != nil do return
+	steering.straight_time = clip_time(sections, "Normal") or_return
+	steering.lock = math.to_radians(padded_ini_number(sections, "Settings", "Max Steeringwheel degrees") or_return)
+	for lever, index in LEVER_FRAMES do steering.lever_times[index] = clip_time(sections, lever.frame) or_return
+	for curve, index in HAND_CURVES {
+		shape := &steering.hand_curves[index]
+		shape.length = padded_ini_number(sections, "Animation Lengths", curve.length) or_return
+		if shape.length <= 0 do return
+		shape.finger_start_time = clip_time(sections, curve.start_frame) or_return
+		shape.finger_end_time = clip_time(sections, curve.end_frame) or_return
+		tangents := curve.tangents.? or_continue
+		shape.hand_leaving = tangent(sections, "Hand", tangents.leaving) or_return
+		shape.hand_arriving = tangent(sections, "Hand", tangents.arriving) or_return
+		shape.elbow_leaving = tangent(sections, "Elbow", tangents.leaving) or_return
+		shape.elbow_arriving = tangent(sections, "Elbow", tangents.arriving) or_return
+	}
+	return steering, true
+}
+
+// An [Animation Frames] frame as s into the clip.
+@(private = "file")
+clip_time :: proc(sections: ini.Map, key: string) -> (time: f32, found: bool) {
+	frame := padded_ini_number(sections, "Animation Frames", key) or_return
+	return frame / CLIP_KEYS_PER_SECOND, true
+}
+
+// An [Animation Tangents] vector, mm in the game's frame, in m in glTF's.
+@(private = "file")
+tangent :: proc(sections: ini.Map, part, key: string) -> (vector: [3]f32, found: bool) {
+	millimetres := padded_ini_vector(sections, "Animation Tangents", fmt.tprintf("%s %s", part, key)) or_return
+	return render_to_gltf(millimetres * PERSON_SCALE) + 0, true // + 0: no -0 from the mirror
 }
 
 // The file pads its keys with tabs before the =.
 @(private = "file")
-padded_ini_number :: proc(sections: ini.Map, section, key: string) -> (number: f32, found: bool) {
-	for name, value in sections[section] do if strings.trim_space(name) == key do return strconv.parse_f32(strings.trim_space(value))
+padded_ini_text :: proc(sections: ini.Map, section, key: string) -> (text: string, found: bool) {
+	keys := sections[section] or_return // a range over a missing section's lookup crashes
+	for name, value in keys do if strings.trim_space(name) == key do return strings.trim_space(value), true
 	return
+}
+
+@(private = "file")
+padded_ini_number :: proc(sections: ini.Map, section, key: string) -> (number: f32, found: bool) {
+	return finite_number(padded_ini_text(sections, section, key) or_return)
+}
+
+// Three numbers apart by spaces.
+@(private = "file")
+padded_ini_vector :: proc(sections: ini.Map, section, key: string) -> (vector: [3]f32, found: bool) {
+	parts := strings.fields(padded_ini_text(sections, section, key) or_return, context.temp_allocator)
+	if len(parts) != len(vector) do return
+	for part, axis in parts do vector[axis] = finite_number(part) or_return
+	return vector, true
+}
+
+@(private = "file")
+finite_number :: proc(text: string) -> (number: f32, found: bool) {
+	number = strconv.parse_f32(text) or_return
+	return number, !math.is_nan(number) && !math.is_inf(number)
 }
 
 @(private = "file")
@@ -131,6 +219,8 @@ export_person :: proc(game_directory, file, name: string, use: Clip_Use, steerin
 		animation.extras = rbr_extras("straight_time", json.Float(steering.straight_time))
 		extras := animation.extras["rbr"].(json.Object)
 		extras["steering_lock"] = json.Float(steering.lock)
+		extras["lever_times"] = lever_times_value(steering)
+		extras["hand_curves"] = hand_curves_value(steering)
 		animation.extras["rbr"] = extras
 	case .Loop:
 		animation.extras = rbr_extras("loop_time", json.Float(clip.length))
@@ -141,6 +231,31 @@ export_person :: proc(game_directory, file, name: string, use: Clip_Use, steerin
 	folder := path_join(output_directory, "people")
 	if !make_folder(folder) do return .Write_Failed
 	return write_glb(path_join(folder, fmt.tprintf("%s.glb", name)), &builder.scene)
+}
+
+@(private = "file")
+lever_times_value :: proc(steering: Driver_Steering) -> json.Object {
+	times := make(json.Object, context.temp_allocator)
+	for lever, index in LEVER_FRAMES do times[lever.extras] = json.Float(steering.lever_times[index])
+	return times
+}
+
+@(private = "file")
+hand_curves_value :: proc(steering: Driver_Steering) -> json.Object {
+	curves := make(json.Object, context.temp_allocator)
+	for curve, index in HAND_CURVES {
+		shape := steering.hand_curves[index]
+		value := make(json.Object, context.temp_allocator)
+		value["length"] = json.Float(shape.length)
+		value["finger_start_time"] = json.Float(shape.finger_start_time)
+		value["finger_end_time"] = json.Float(shape.finger_end_time)
+		value["hand_leaving"] = vector_value(shape.hand_leaving)
+		value["hand_arriving"] = vector_value(shape.hand_arriving)
+		value["elbow_leaving"] = vector_value(shape.elbow_leaving)
+		value["elbow_arriving"] = vector_value(shape.elbow_arriving)
+		curves[curve.extras] = value
+	}
+	return curves
 }
 
 // The positions in the bind pose, in metres; a vertex with no bone is given the first so the skin stays whole.
