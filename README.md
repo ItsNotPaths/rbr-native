@@ -40,6 +40,7 @@ build/drive-hash       # a scripted drive of gravlparty's made-up cars, its hash
 build/rbr-import <game> <out>
 build/rbr [car] [surface] [stage, or a level .glb]            # imports into the data folder first if it must
 build/rbr --assets <out> [car] [surface] [stage, or a level .glb]
+build/rbr --import <RBR folder>                                # imports into the data folder, no window
 build/rbr --replay <drive file>
 build/rbr --version|--license|--readme
 ./build.sh --public --version <tag> [--notes "text"]   # release.yml builds both OSes and makes the release

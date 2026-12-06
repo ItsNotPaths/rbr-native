@@ -26,7 +26,7 @@ ORBIT_DEADZONE :: 0.3
 // raylib's built-in list lacks this pad; the layout is the xpad driver's
 XPAD_MAPPING :: "030000006f0e00004c02000001010000,PDP Victrix Pro BFG,a:b0,b:b1,x:b2,y:b3,leftshoulder:b4,rightshoulder:b5,back:b6,start:b7,guide:b8,leftstick:b9,rightstick:b10,leftx:a0,lefty:a1,lefttrigger:a2,rightx:a3,righty:a4,righttrigger:a5,dpup:h0.1,dpright:h0.2,dpdown:h0.4,dpleft:h0.8,platform:Linux,"
 
-USAGE :: "usage: rbr [car] [surface] [stage, or a level .glb], rbr --assets <folder> [car] [surface] [stage], rbr --replay <drive file>, or rbr --version|--license|--readme"
+USAGE :: "usage: rbr [car] [surface] [stage, or a level .glb], rbr --assets <folder> [car] [surface] [stage], rbr --replay <drive file>, rbr --import <RBR folder>, or rbr --version|--license|--readme"
 
 VERSION :: #config(RBR_VERSION, "dev") // build.sh --version stamps it
 LICENSE_TEXT :: #load("../../LICENSE", string)
@@ -57,6 +57,13 @@ main :: proc() {
 	if !found do exit_with("no user data folder on this machine")
 	context.logger = open_game_log(data_folder, context.logger)
 	context.assertion_failure_proc = log_assertion_failure
+	if len(arguments) > 0 && arguments[0] == "--import" {
+		if len(arguments) != 2 do exit_with(USAGE)
+		given, error := os.get_absolute_path(arguments[1], context.temp_allocator)
+		if error != nil || !os.exists(given) do exit_with(fmt.tprintf("no file or folder %s", arguments[1]))
+		import_or_exit(install.game_folder_of(given), data_folder)
+		return
+	}
 	if len(arguments) > 0 && arguments[0] == "--assets" {
 		if len(arguments) < 2 do exit_with(USAGE)
 		setup, surface := setup_or_exit(arguments[1], arguments[2:])
@@ -87,6 +94,17 @@ open_window :: proc() {
 	rl.InitWindow(1280, 720, "rbr-native")
 	rl.SetTargetFPS(120)
 	rl.SetGamepadMappings(XPAD_MAPPING)
+}
+
+// The install screen's import, on this thread and without a window.
+import_or_exit :: proc(game_folder, data_folder: string) {
+	if !install.is_game_folder(game_folder) do exit_with(fmt.tprintf("%s is not an RBR folder", game_folder))
+	install.keep_game_folder(data_folder, game_folder)
+	exports_done: int
+	cancel: bool
+	status := install.import_assets(game_folder, data_folder, &exports_done, &cancel)
+	if status != .Done do exit_with(fmt.tprintf("the import stopped: %v", status))
+	log.infof("imported into %s", install.assets_folder(data_folder, context.temp_allocator))
 }
 
 exit_with :: proc(problem: string) -> ! {
