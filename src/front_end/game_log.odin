@@ -3,7 +3,6 @@ package front_end
 
 import "base:runtime"
 import "core:c"
-import "core:c/libc"
 import "core:log"
 import "core:os"
 import "core:strings"
@@ -11,6 +10,18 @@ import rl "vendor:raylib"
 import importer "../importer"
 
 GAME_LOG_FILE :: "rbr.log"
+
+// The DLL C runtime, as Unicorn links it; core:c/libc would bring the static one and clash.
+when ODIN_OS == .Windows {
+	foreign import c_runtime {"system:ucrt.lib", "system:legacy_stdio_definitions.lib"}
+} else {
+	foreign import c_runtime "system:c"
+}
+
+@(default_calling_convention = "c")
+foreign c_runtime {
+	vsnprintf :: proc(buffer: [^]u8, size: c.size_t, format: cstring, arguments: ^c.va_list) -> c.int ---
+}
 CONSOLE_LOG_OPTIONS :: log.Options{.Level, .Terminal_Color}
 
 @(private = "file")
@@ -51,6 +62,6 @@ log_raylib :: proc "c" (level: rl.TraceLogLevel, text: cstring, arguments: ^c.va
 	context = runtime.default_context()
 	context.logger = game_logger
 	line: [512]u8
-	libc.vsnprintf(raw_data(line[:]), len(line), text, arguments)
+	vsnprintf(raw_data(line[:]), len(line), text, arguments)
 	log.log(RAYLIB_LEVELS[level], string(cstring(raw_data(line[:]))))
 }
