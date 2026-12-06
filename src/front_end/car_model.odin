@@ -1,6 +1,7 @@
 package front_end
 
 import "core:fmt"
+import "core:log"
 import "core:math"
 import "core:math/linalg"
 import "core:os"
@@ -94,13 +95,13 @@ Car_Model :: struct {
 load_car_model :: proc(path, surface: string, drawing: Drawing) -> (model: Car_Model, loaded: bool) {
 	data, read_error := os.read_entire_file_from_path(path, context.temp_allocator)
 	if read_error != nil {
-		fmt.eprintln("cannot read", path)
+		log.warn("cannot read", path)
 		return
 	}
 	text, binary, split_error := gltf.split_glb(data)
 	parsed, parse_error := gltf.read_gltf(text, context.temp_allocator)
 	if split_error != .None || parse_error != .None || len(parsed.scenes) == 0 || len(parsed.scenes[0].nodes) == 0 {
-		fmt.eprintln("cannot read", path, split_error, parse_error)
+		log.warn("cannot read", path, split_error, parse_error)
 		return
 	}
 	loading := Loading{"", make(map[string]rl.Texture2D), drawing.white, drawing.clear}

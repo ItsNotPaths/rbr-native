@@ -2,6 +2,7 @@ package front_end
 
 import "core:encoding/endian"
 import "core:fmt"
+import "core:log"
 import "core:math"
 import "core:math/linalg"
 import "core:os"
@@ -36,7 +37,7 @@ start_recording :: proc(setup: host.Session_Setup, data_folder: string) -> (reco
 	recorder.path = fmt.aprintf("%s/%d.drive", folder, time.to_unix_seconds(time.now()))
 	file, open_error := os.open(recorder.path, {.Write, .Create, .Trunc}, os.Permissions_Default_File)
 	if open_error != nil {
-		fmt.eprintfln("drive: %s will not open, not recording", recorder.path)
+		log.warnf("drive: %s will not open, not recording", recorder.path)
 		return
 	}
 	recorder.file = file
@@ -85,17 +86,17 @@ ground_height :: proc(level: sim.Level, point: [3]f32) -> Maybe(f32) {
 replay_drive :: proc(path: string) {
 	data, read_error := os.read_entire_file_from_path(path, context.allocator)
 	if read_error != nil {
-		fmt.eprintfln("%s will not read", path)
+		log.errorf("%s will not read", path)
 		os.exit(1)
 	}
 	lines := strings.split_n(string(data), "\n", 6)
 	if len(lines) < 6 || lines[0] != DRIVE_SIGN {
-		fmt.eprintfln("%s is not a drive", path)
+		log.errorf("%s is not a drive", path)
 		os.exit(1)
 	}
 	tyre, known := reflect.enum_from_name(sim.Tyre_Type, lines[3])
 	if !known {
-		fmt.eprintfln("%s: no tyre %s", path, lines[3])
+		log.errorf("%s: no tyre %s", path, lines[3])
 		os.exit(1)
 	}
 	setup := host.Session_Setup{lines[1], lines[2], tyre, nil}
@@ -114,7 +115,7 @@ replay_drive :: proc(path: string) {
 			continue
 		}
 		if kind != u8(Drive_Record.Frame) || at + frame_bytes > len(records) {
-			fmt.eprintfln("%s: a broken record at byte %d", path, at)
+			log.errorf("%s: a broken record at byte %d", path, at)
 			os.exit(1)
 		}
 		frame_time := transmute(f32)endian.unchecked_get_u32le(records[at:])

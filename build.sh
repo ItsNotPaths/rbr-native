@@ -10,8 +10,9 @@ MINGW* | MSYS* | CYGWIN*)
 	compilers=-DCMAKE_C_COMPILER=cl
 	world_target=-Dtarget=x86_64-windows-msvc
 	linker=-linker:lld # the world's compiler_rt has weak memset and kin, which lld leaves to the C runtime
+	windowed=-subsystem:windows # no console beside the game; it logs to rbr.log
 	;;
-*) executable= compilers= world_target= linker= ;;
+*) executable= compilers= world_target= linker= windowed= ;;
 esac
 vendor/forms/libforms/build.sh
 # shellcheck disable=SC2086 # each flag its own argument
@@ -23,7 +24,7 @@ ninja -C vendor/unicorn/build >/dev/null
 mkdir -p build
 odin build src/import_command -out:build/rbr-import$executable -vet -strict-style $linker
 odin build src/test_ground -out:build/rbr-levelgen$executable -vet -strict-style $linker
-odin build src/front_end -out:build/rbr$executable -vet -strict-style $linker
+odin build src/front_end -out:build/rbr$executable -vet -strict-style $linker $windowed
 odin build src/drive_compare -out:build/drive-compare$executable -vet -strict-style $linker
 odin check src/host -no-entry-point -vet -strict-style
 echo build/rbr-import build/rbr-levelgen build/rbr build/drive-compare

@@ -2,6 +2,7 @@ package front_end
 
 import "core:encoding/json"
 import "core:fmt"
+import "core:log"
 import "core:math/linalg"
 import "core:os"
 import "core:slice"
@@ -97,7 +98,7 @@ load_stage_models :: proc(stage_folder: string, drawing: Drawing) -> (models: St
 	defer delete(index_text)
 	index: Stage_Index
 	if index_error != nil || json.unmarshal(index_text, &index) != nil {
-		fmt.eprintln("no stage models in", stage_folder)
+		log.warn("no stage models in", stage_folder)
 		return
 	}
 	models.brightness = STAGE_BRIGHTNESS
@@ -116,7 +117,7 @@ load_stage_models :: proc(stage_folder: string, drawing: Drawing) -> (models: St
 
 	placements: dataset.Stage_Props
 	if problem := dataset_loader.load_form(fmt.tprintf("%s/%s", loading.folder, "props.forms"), placements, context.temp_allocator); problem != "" {
-		fmt.eprintln(problem)
+		log.warn(problem)
 	}
 	kinds := make(map[string][]Draw_Item, context.temp_allocator)
 	props := make([dynamic]Prop_Models)
@@ -187,7 +188,7 @@ load_level_models :: proc(glb_path: string, drawing: Drawing) -> (models: Stage_
 	text, binary, split_error := gltf.split_glb(data)
 	parsed, parse_error := gltf.read_gltf(text, context.temp_allocator)
 	if read_error != nil || split_error != .None || parse_error != .None || len(parsed.scenes) == 0 {
-		fmt.eprintln("cannot read", glb_path, read_error, split_error, parse_error)
+		log.warn("cannot read", glb_path, read_error, split_error, parse_error)
 		return
 	}
 	Placed_Node :: struct {
@@ -223,13 +224,13 @@ load_glb_parts :: proc(loading: ^Loading, file: string) -> map[string][]Draw_Ite
 	path := fmt.tprintf("%s/%s", loading.folder, file)
 	data, read_error := os.read_entire_file_from_path(path, context.temp_allocator)
 	if read_error != nil {
-		fmt.eprintln("cannot read", path)
+		log.warn("cannot read", path)
 		return parts
 	}
 	text, binary, split_error := gltf.split_glb(data)
 	parsed, parse_error := gltf.read_gltf(text, context.temp_allocator)
 	if split_error != .None || parse_error != .None || len(parsed.scenes) == 0 {
-		fmt.eprintln("cannot read", path, split_error, parse_error)
+		log.warn("cannot read", path, split_error, parse_error)
 		return parts
 	}
 	glb_folder := os.dir(path)

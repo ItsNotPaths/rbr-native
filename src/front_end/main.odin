@@ -4,6 +4,7 @@
 package front_end
 
 import "core:fmt"
+import "core:log"
 import "core:math"
 import "core:math/linalg"
 import "core:math/rand"
@@ -27,6 +28,7 @@ XPAD_MAPPING :: "030000006f0e00004c02000001010000,PDP Victrix Pro BFG,a:b0,b:b1,
 USAGE :: "usage: rbr [car] [surface] [stage, or a level .glb], rbr --assets <folder> [car] [surface] [stage], or rbr --replay <drive file>"
 
 main :: proc() {
+	context.logger = log.create_console_logger(.Info, CONSOLE_LOG_OPTIONS)
 	arguments := os.args[1:]
 	if len(arguments) == 2 && arguments[0] == "--replay" {
 		replay_drive(arguments[1])
@@ -34,6 +36,8 @@ main :: proc() {
 	}
 	data_folder, found := install.data_folder()
 	if !found do exit_with("no user data folder on this machine")
+	context.logger = open_game_log(data_folder, context.logger)
+	context.assertion_failure_proc = log_assertion_failure
 	if len(arguments) > 0 && arguments[0] == "--assets" {
 		if len(arguments) < 2 do exit_with(USAGE)
 		setup, surface := setup_or_exit(arguments[1], arguments[2:])
@@ -67,7 +71,7 @@ open_window :: proc() {
 }
 
 exit_with :: proc(problem: string) -> ! {
-	fmt.eprintln(problem)
+	log.error(problem)
 	os.exit(2)
 }
 
@@ -227,7 +231,7 @@ draw_columns :: proc(texts: []cstring, widths: []i32, x, y, size: i32) {
 start_or_exit :: proc(setup: host.Session_Setup) -> ^host.Session {
 	session, problem := host.start_session(setup)
 	if problem != "" {
-		fmt.eprintln(problem)
+		log.error(problem)
 		os.exit(1)
 	}
 	return session
@@ -235,7 +239,7 @@ start_or_exit :: proc(setup: host.Session_Setup) -> ^host.Session {
 
 restart_or_exit :: proc(session: ^host.Session) {
 	if problem := host.restart_session(session); problem != "" {
-		fmt.eprintln(problem)
+		log.error(problem)
 		os.exit(1)
 	}
 }

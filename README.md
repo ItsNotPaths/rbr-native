@@ -43,8 +43,8 @@ build/rbr --replay <drive file>
 
 The data folder is `%LOCALAPPDATA%\rbr-native` on Windows, `$XDG_DATA_HOME/rbr-native` (or
 `~/.local/share/rbr-native`) on Linux. It holds `assets/` (stamped with the dataset version; another stamp imports
-again), `game_folder`, `import.log` and the recorded drives in `drives/`. drive-compare's records go in
-`build/drive_records`.
+again), `game_folder`, `import.log`, `rbr.log` and the recorded drives in `drives/`. drive-compare's records go in
+`build/drive_records`. On Windows `rbr.exe` opens no console, so `rbr.log` is where its errors go.
 
 ## Data
 
