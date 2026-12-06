@@ -8,7 +8,7 @@ import sim "../../vendor/gravlparty/sim/rbr"
 // axis, higher while the nose points down. It lags there, keeps its height in a sprung band, stays out of the ground,
 // and stays upright whatever the car's roll. The stick swings it round the car, which the original could not.
 // The original's distance, angles and lag sat in a debug panel that nothing filled; these are ours, inside its ranges.
-CHASE_DISTANCE :: f32(5.0) // m (3 .. 7)
+CHASE_DISTANCE :: f32(7.0) // m from the anchor, so about 5.3 behind the centre of gravity (3 .. 7)
 CHASE_ANGLE :: f32(13 * math.RAD_PER_DEG) // up from the anchor (10 .. 16 degrees)
 CHASE_LOOK_ANGLE :: f32(10.5 * math.RAD_PER_DEG) // the look's lift (9 .. 12 degrees)
 CHASE_LAG :: f32(0.15) // s
