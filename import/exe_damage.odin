@@ -1,5 +1,6 @@
 package main
 
+import dataset "../dataset"
 import sim "../vendor/gravlparty/sim/rbr"
 import "../exe"
 
@@ -12,8 +13,8 @@ DAMAGE_CODES :: 29
 
 // The original's damage table, built by code: the zones with their defaults and graph, then each zone's group of
 // entries. An entry names its effect by the function that applies it; the adding function's jump table gives
-// each function's code.
-extract_damage :: proc(run: ^exe.Run, table: ^sim.Damage_Table, reader: ^Field_Reader) {
+// each function's code. What changes the car goes to the step's table, how the body looks to the host's.
+extract_damage :: proc(run: ^exe.Run, table: ^sim.Damage_Table, seen: ^dataset.Seen_Damage_Table, reader: ^Field_Reader) {
 	codes := effect_codes(run, reader)
 	if codes == nil do return
 	this, error := exe.new_block(run, DAMAGE_TABLES_SIZE)
@@ -35,6 +36,7 @@ extract_damage :: proc(run: ^exe.Run, table: ^sim.Damage_Table, reader: ^Field_R
 		return
 	}
 	for &zone, index in table[:DAMAGE_GROUPS] {
+		looks := &seen.zones[index]
 		group := 8 + 0x88 * index
 		for slot in 0 ..< min(int(block_u32(block, group + 0x80)), 4) {
 			at := group + 0x20 * slot
@@ -43,21 +45,34 @@ extract_damage :: proc(run: ^exe.Run, table: ^sim.Damage_Table, reader: ^Field_R
 				report(reader, "group %d: an entry with no code", index)
 				continue
 			}
-			entry, modelled := damage_entry(reader, code, block_f32(block, at + 0x10), block_f32(block, at + 0x14), int(block_u32(block, at + 0x18)))
-			if !modelled do continue
-			zone.entries[zone.entry_count] = entry
-			zone.entry_count += 1
+			switch entry in damage_entry(reader, code, block_f32(block, at + 0x10), block_f32(block, at + 0x14), int(block_u32(block, at + 0x18))) {
+			case sim.Damage_Entry:
+				zone.entries[zone.entry_count] = entry
+				zone.entry_count += 1
+			case dataset.Seen_Entry:
+				looks.entries[looks.entry_count] = entry
+				looks.entry_count += 1
+			}
 		}
 		record := 0x2208 + 0x58 * index
 		zone.fire_share = block_f32(block, record)
-		zone.dent_scale = block_f32(block, record + 8)
-		zone.spread_count = zone_links(reader, block, record + 0x18, zone.spreads[:])
+		looks.dent_scale = block_f32(block, record + 8)
+		looks.spread_count = zone_links(reader, block, record + 0x18, looks.spreads[:])
 		zone.reach_count = zone_links(reader, block, record + 0x38, zone.reaches[:])
+		looks.reaches, looks.reach_count = zone.reaches, zone.reach_count
 	}
 	// zone 0 is the cells no part is painted in, and a hit that met no face; the original never set off its group or
 	// dented it, but still ran its fire check and its reaches
 	table[0].entry_count = 0
-	table[0].dent_scale = 0
+	seen.zones[0].entry_count = 0
+	seen.zones[0].dent_scale = 0
+}
+
+// An entry of either table; none for a code the sim does not model or one that names no part.
+@(private = "file")
+Zone_Entry :: union {
+	sim.Damage_Entry,
+	dataset.Seen_Entry,
 }
 
 // What an entry's code does in the sim. Codes the sim does not model (a wheel's drive coming off, the
@@ -67,8 +82,8 @@ extract_damage :: proc(run: ^exe.Run, table: ^sim.Damage_Table, reader: ^Field_R
 // for each other window, the rear one cracking whole. Its lamps came in sets by code, each naming the switch boxes
 // light, brake or reverse with a side: the front set from lf, the others from lb.
 @(private = "file")
-damage_entry :: proc(reader: ^Field_Reader, code: int, threshold, gain: f32, index: int) -> (entry: sim.Damage_Entry, modelled: bool) {
-	entry = {threshold = threshold, gain = gain}
+damage_entry :: proc(reader: ^Field_Reader, code: int, threshold, gain: f32, index: int) -> Zone_Entry {
+	entry := sim.Damage_Entry{threshold = threshold, gain = gain}
 	switch code {
 	case 0:
 		entry.effect = .Radiator_Hole
@@ -91,30 +106,30 @@ damage_entry :: proc(reader: ^Field_Reader, code: int, threshold, gain: f32, ind
 	case 16:
 		entry.effect = .Clutch
 	case 10:
-		if index >= len(sim.Corner) do return entry, bad_index(reader, code, index)
+		if index >= len(sim.Corner) do return bad_index(reader, code, index)
 		entry.effect, entry.target = .Corner_Side, sim.Corner(index)
 	case 17:
-		if index >= len(sim.Corner) do return entry, bad_index(reader, code, index)
+		if index >= len(sim.Corner) do return bad_index(reader, code, index)
 		entry.effect, entry.target = .Half_Shaft, sim.Corner(index)
 	case 7, 8:
-		if index >= len(sim.Hinged_Part) do return entry, bad_index(reader, code, index)
+		if index >= len(sim.Hinged_Part) do return bad_index(reader, code, index)
 		part := sim.Hinged_Part(index)
 		entry.target = part
 		// the bonnet's latch gives only to mechanical damage
 		entry.effect = code == 7 ? .Hinge : part == .Bonnet ? .Hard_Latch : .Latch
 	case 27:
-		if index >= len(sim.Mounted_Part) do return entry, bad_index(reader, code, index)
+		if index >= len(sim.Mounted_Part) do return bad_index(reader, code, index)
 		entry.effect, entry.target = .Mount, sim.Mounted_Part(index)
 	case 5:
-		if index >= 4 do return entry, bad_index(reader, code, index)
-		entry.effect, entry.target = .Hard_Crack, sim.Window_Crack{.Windscreen, {.Left = index % 2 == 0, .Right = index % 2 == 1}}
+		if index >= 4 do return bad_index(reader, code, index)
+		return dataset.Seen_Entry{.Hard_Crack, threshold, dataset.Window_Crack{.Windscreen, {.Left = index % 2 == 0, .Right = index % 2 == 1}}}
 	case 6:
-		if index >= len(sim.Window) - 1 do return entry, bad_index(reader, code, index)
-		window := sim.Window(index + 1)
-		entry.effect, entry.target = .Crack, sim.Window_Crack{window, {.Left = true, .Right = window == .Rear}}
+		if index >= len(dataset.Window) - 1 do return bad_index(reader, code, index)
+		window := dataset.Window(index + 1)
+		return dataset.Seen_Entry{.Crack, threshold, dataset.Window_Crack{window, {.Left = true, .Right = window == .Rear}}}
 	case 20, 21, 28, 22:
-		if index >= 3 do return entry, bad_index(reader, code, index)
-		lamps: [3]sim.Lamp
+		if index >= 3 do return bad_index(reader, code, index)
+		lamps: [3]dataset.Lamp
 		switch code {
 		case 20:
 			lamps = {.Light_Left_Front, .Light_Right_Front, .Light_Left_Back}
@@ -125,17 +140,17 @@ damage_entry :: proc(reader: ^Field_Reader, code: int, threshold, gain: f32, ind
 		case 22:
 			lamps = {.Reverse_Left_Back, .Reverse_Right_Back, .Reverse_Middle_Back}
 		}
-		entry.effect, entry.target = .Lamp_Break, lamps[index]
+		return dataset.Seen_Entry{.Lamp_Break, threshold, lamps[index]}
 	case:
-		return entry, false
+		return nil
 	}
-	return entry, true
+	return entry
 }
 
 @(private = "file")
-bad_index :: proc(reader: ^Field_Reader, code, index: int) -> bool {
+bad_index :: proc(reader: ^Field_Reader, code, index: int) -> Zone_Entry {
 	report(reader, "damage code %d names part %d", code, index)
-	return false
+	return nil
 }
 
 // A zone's list of four {weight, id} slots, filled from the front; id 0 is an empty slot.

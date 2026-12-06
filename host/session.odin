@@ -58,6 +58,8 @@ Session :: struct {
 	seat:         int, // the local driver's
 	placement:    dataset.Car_Placement, // where the local car's model sits on its body
 	prop_handles: []u32, // by Level.props, the render object that moves with each
+	seen_table:   ^dataset.Seen_Damage_Table,
+	seen:         [sim.MOST_CARS]Seen_Damage, // by seat, how each car's body looks
 	carry:        Frame_Carry,
 	shift:        sim.Gear_Change, // pressed, waiting for the next step to take it
 	orders:       [sim.MOST_CARS]sim.Order, // by seat, the rules' answer to the last step's events, for the next step
@@ -73,10 +75,13 @@ start_session :: proc(setup: Session_Setup) -> (session: ^Session, problem: stri
 	if placement_error.problem != "" do return nil, placement_error.problem
 	tyres, tyre_error := loader.load_tyres(fmt.tprintf("%s/tyres.forms", setup.assets))
 	if tyre_error.problem != "" do return nil, tyre_error.problem
+	seen_table := new(dataset.Seen_Damage_Table)
+	if seen_error := loader.load_seen_damage(fmt.tprintf("%s/seen_damage.forms", setup.assets), seen_table); seen_error.problem != "" do return nil, seen_error.problem
 	level, prop_handles, level_problem := load_session_level(setup)
 	if level_problem != "" do return nil, level_problem
 	session = new(Session)
-	session^ = {setup = setup, world = new(sim.Sim), placement = placement, prop_handles = prop_handles}
+	session^ = {setup = setup, world = new(sim.Sim), placement = placement, prop_handles = prop_handles, seen_table = seen_table}
+	session.seen[session.seat] = rest_seen_damage()
 	if !sim.start_sim(session.world, level) do return nil, "the world refused the level"
 	if !sim.join(session.world, session.seat, car, tyres[setup.tyre], {.Clutch_Help}, start_state(car, level, on_stage(setup))) {
 		return nil, "the world refused the car"
@@ -90,6 +95,7 @@ restart_session :: proc(session: ^Session) -> (problem: string) {
 	level := session.world.level
 	sim.end_sim(session.world)
 	session.carry, session.shift, session.orders = {}, sim.Keep_Gear{}, {}
+	session.seen[session.seat] = rest_seen_damage()
 	if !sim.start_sim(session.world, level) do return "the world refused the level"
 	if !sim.join(session.world, session.seat, entry.car, entry.tyre, entry.assists, start_state(entry.car, level, on_stage(session.setup))) {
 		return "the world refused the car"

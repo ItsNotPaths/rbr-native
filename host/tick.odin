@@ -45,8 +45,21 @@ step_session :: proc(session: ^Session, controls: sim.Controls) -> sim.Events {
 	session.shift = sim.Keep_Gear{}
 	session.orders = {}
 	events := sim.step(session.world, inputs)
+	fold_seen_damage(session)
 	answer_events(session, events)
 	return events
+}
+
+// Each seated car's zone hits of the last step into how its body looks.
+fold_seen_damage :: proc(session: ^Session) {
+	for &held, seat in session.world.seats {
+		entry, seated := &held.?
+		if !seated do continue
+		drive := (&entry.report.driven.?) or_continue
+		for hit in drive.zone_hits.list[:drive.zone_hits.count] {
+			fold_zone_hit(session.seen_table, &session.seen[seat], entry.state.damage.mode, hit)
+		}
+	}
 }
 
 // s on the world clock

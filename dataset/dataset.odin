@@ -145,3 +145,73 @@ sim_to_gltf :: proc(position: [3]f32) -> [3]f32 {
 gltf_to_sim :: proc(position: [3]f32) -> [3]f32 {
 	return {position.x, -position.z, position.y}
 }
+
+// seen_damage.forms: how each zone of the body looks after a hit, the same for every car; the host folds the step's
+// zone hits through it. The zones are the step's damage table's, its reaches the same.
+Seen_Damage_Table :: struct {
+	zones: [256]Seen_Zone,
+}
+
+Seen_Zone :: struct {
+	entries:      [4]Seen_Entry, // set off when the zone is the part struck
+	entry_count:  int,
+	reaches:      [4]sim.Damage_Link, // zones whose entries a hit on this body zone also sets off, weighted
+	reach_count:  int,
+	spreads:      [4]sim.Damage_Link, // neighbours dented with it, weighted
+	spread_count: int,
+	dent_scale:   f32, // dent per N s
+}
+
+Seen_Effect :: enum u8 {
+	Crack, // a window cracks
+	Hard_Crack, // the same, only to mechanical damage (the windscreen's)
+	Lamp_Break, // a lamp goes dark and loses its glass
+}
+
+Seen_Target :: union {
+	Window_Crack,
+	Lamp,
+}
+
+Seen_Entry :: struct {
+	effect:    Seen_Effect,
+	threshold: f32, // N s of hit
+	target:    Seen_Target,
+}
+
+// A car window, as the game numbered them for its cracks.
+Window :: enum {
+	Windscreen,
+	Right_Front, // in the right door
+	Right_Back,
+	Left_Front, // in the left door
+	Left_Back,
+	Rear,
+}
+
+// The half of the crack texture a window shows. The game cracked each half of the windscreen on its own and the
+// rear window whole; a side window showed one crack from either half, picked at random for the picture.
+Crack_Half :: enum {
+	Left,
+	Right,
+}
+
+Window_Crack :: struct {
+	window: Window,
+	halves: [Crack_Half]bool,
+}
+
+// A lamp, by the switch box of the model that holds its lit mesh (light_lf .. reverse_m).
+Lamp :: enum {
+	Light_Left_Front,
+	Light_Right_Front,
+	Light_Left_Back,
+	Light_Right_Back,
+	Light_Middle_Back,
+	Brake_Left_Back,
+	Brake_Right_Back,
+	Brake_Middle_Back,
+	Reverse_Left_Back,
+	Reverse_Right_Back,
+	Reverse_Middle_Back,
+}

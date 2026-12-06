@@ -91,7 +91,7 @@ main :: proc() {
 		if rl.IsKeyPressed(.T) do diagnostics.shown = !diagnostics.shown
 		if rl.IsKeyPressed(.B) do show_brake_walls = !show_brake_walls
 		if rl.IsKeyPressed(.F) do free_camera = nil if flying else free_camera_from(camera)
-		if rl.IsKeyPressed(.H) do strike(car, state)
+		if rl.IsKeyPressed(.H) do strike(session)
 		if replay, running := crash.?; running do crash = advance_crash(replay, frame_time)
 		if rl.IsKeyPressed(.X) && gltf_level {
 			crash = nil if crashing else start_crash_run(local)
@@ -130,7 +130,7 @@ main :: proc() {
 		if show_collision || !has_car_model {
 			draw_car(car, local.tyre, state^)
 		} else {
-			draw_car_model(&car_model, &drawing, car, session.placement, local.tyre, state^, world.world)
+			draw_car_model(&car_model, &drawing, car, session.placement, local.tyre, state^, session.seen[session.seat].dents, world.world)
 		}
 		if show_brake_walls do draw_brake_walls(brake_walls, ground_material)
 		rl.EndMode3D()
@@ -171,13 +171,17 @@ orbit_offset :: proc(yaw: f32, forward: [3]f32) -> [3]f32 {
 
 // A hard hit somewhere on the hull, to see damage without a crash; not recorded, so a replay misses it.
 STRIKE_IMPULSE :: 9000 // N s, past a door's latch and a bumper's mount
-strike :: proc(car: sim.Car, state: ^sim.Car_State) {
+strike :: proc(session: ^host.Session) {
+	local := host.local_car(session)
+	car, state := local.car, &local.state
 	if len(car.hull.triangles) == 0 do return
 	triangle := car.hull.triangles[rand.int_max(len(car.hull.triangles))]
 	one, two := rand.float32(), rand.float32()
 	if one + two > 1 do one, two = 1 - one, 1 - two
 	a, b, c := car.hull.points[triangle[0]], car.hull.points[triangle[1]], car.hull.points[triangle[2]]
-	sim.damage_car(car, state, a + one * (b - a) + two * (c - a), STRIKE_IMPULSE)
+	zone_hits: sim.Zone_Hit_List
+	sim.damage_car(car, state, a + one * (b - a) + two * (c - a), STRIKE_IMPULSE, &zone_hits)
+	host.fold_zone_hit(session.seen_table, &session.seen[session.seat], state.damage.mode, zone_hits.list[0])
 }
 
 // Each text in its own column, right-aligned to the column's end, so a number that changes width moves nothing else.

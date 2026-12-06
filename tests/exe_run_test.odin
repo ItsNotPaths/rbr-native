@@ -5,6 +5,7 @@ import "../exe"
 import "core:math"
 import "core:os"
 import "core:testing"
+import dataset "../dataset"
 import importer "../import"
 import sim "../vendor/gravlparty/sim/rbr"
 
@@ -154,11 +155,13 @@ exe_damage_table :: proc(test: ^testing.T) {
 	defer exe.close(run)
 	reader := importer.Field_Reader{"exe", make([dynamic]string, context.temp_allocator)}
 	table := new(sim.Damage_Table, context.temp_allocator)
-	importer.extract_damage(run, table, &reader)
+	seen := new(dataset.Seen_Damage_Table, context.temp_allocator)
+	importer.extract_damage(run, table, seen, &reader)
 	for problem in reader.problems do testing.expectf(test, false, "%s", problem)
 
 	total := 0
 	for zone in table do total += zone.entry_count
+	for zone in seen.zones do total += zone.entry_count
 	testing.expect_value(test, total, 63) // 69 in the original, less the unused lamp set and flags
 	half_shafts: bit_set[sim.Corner]
 	for &zone in table do for entry in zone.entries[:zone.entry_count] do if entry.effect == .Half_Shaft do half_shafts += {entry.target.(sim.Corner)}
@@ -169,30 +172,33 @@ exe_damage_table :: proc(test: ^testing.T) {
 	testing.expect_value(test, eight.entries[0], sim.Damage_Entry{effect = .Radiator_Hole, threshold = 1500, gain = 0.0002})
 	testing.expect_value(test, eight.entries[1], sim.Damage_Entry{effect = .Gears, threshold = 2000, gain = 0.0001})
 	testing.expect_value(test, eight.entries[2].effect, sim.Damage_Effect.Starter)
-	testing.expect_value(test, table[5].entry_count, 2)
-	testing.expect_value(test, table[5].entries[0], sim.Damage_Entry{effect = .Lamp_Break, threshold = 50, gain = 1, target = sim.Lamp.Light_Right_Front})
-	testing.expect_value(test, table[5].entries[1], sim.Damage_Entry{effect = .Mount, threshold = 2500, gain = 1, target = sim.Mounted_Part.Front_Bumper})
-	testing.expect_value(test, table[13].entries[2], sim.Damage_Entry{effect = .Lamp_Break, threshold = 50, gain = 1, target = sim.Lamp.Brake_Right_Back})
-	testing.expect_value(test, table[37].entries[0], sim.Damage_Entry{effect = .Hard_Crack, threshold = 100, gain = 1, target = sim.Window_Crack{.Windscreen, {.Left = false, .Right = true}}})
-	testing.expect_value(test, table[46].entries[0], sim.Damage_Entry{effect = .Crack, threshold = 10, gain = 1, target = sim.Window_Crack{.Left_Front, {.Left = true, .Right = false}}})
-	testing.expect_value(test, table[48].entries[0].target, sim.Damage_Target(sim.Window_Crack{.Rear, {.Left = true, .Right = true}}))
+	testing.expect_value(test, table[5].entry_count, 1)
+	testing.expect_value(test, table[5].entries[0], sim.Damage_Entry{effect = .Mount, threshold = 2500, gain = 1, target = sim.Mounted_Part.Front_Bumper})
+	testing.expect_value(test, seen.zones[5].entry_count, 1)
+	testing.expect_value(test, seen.zones[5].entries[0], dataset.Seen_Entry{.Lamp_Break, 50, dataset.Lamp.Light_Right_Front})
+	testing.expect_value(test, seen.zones[13].entries[2], dataset.Seen_Entry{.Lamp_Break, 50, dataset.Lamp.Brake_Right_Back})
+	testing.expect_value(test, seen.zones[37].entries[0], dataset.Seen_Entry{.Hard_Crack, 100, dataset.Window_Crack{.Windscreen, {.Left = false, .Right = true}}})
+	testing.expect_value(test, seen.zones[46].entries[0], dataset.Seen_Entry{.Crack, 10, dataset.Window_Crack{.Left_Front, {.Left = true, .Right = false}}})
+	testing.expect_value(test, seen.zones[48].entries[0].target, dataset.Seen_Target(dataset.Window_Crack{.Rear, {.Left = true, .Right = true}}))
 	testing.expect_value(test, table[42].entries[0], sim.Damage_Entry{effect = .Hard_Latch, threshold = 10000, gain = 1, target = sim.Hinged_Part.Bonnet})
 	testing.expect_value(test, table[17].entries[0], sim.Damage_Entry{effect = .Hinge, threshold = 8000, gain = 1, target = sim.Hinged_Part.Door_Right})
 	testing.expect_value(test, table[16].entries[0].target, sim.Damage_Target(sim.Corner.Front_Right))
 
-	one := table[1]
+	one, one_seen := table[1], seen.zones[1]
 	testing.expect_value(test, one.fire_share, 1)
-	testing.expect_value(test, one.spread_count, 4)
-	testing.expect_value(test, one.spreads[0], sim.Damage_Link{13, 0.7})
-	testing.expect_value(test, one.spreads[3], sim.Damage_Link{10, 0.5})
+	testing.expect_value(test, one_seen.spread_count, 4)
+	testing.expect_value(test, one_seen.spreads[0], sim.Damage_Link{13, 0.7})
+	testing.expect_value(test, one_seen.spreads[3], sim.Damage_Link{10, 0.5})
 	testing.expect_value(test, one.reach_count, 3)
 	testing.expect_value(test, one.reaches[2], sim.Damage_Link{54, 0.3})
+	testing.expect_value(test, one_seen.reaches, one.reaches)
 	testing.expect_value(test, table[24].fire_share, 0.5)
-	testing.expect_value(test, table[24].dent_scale, 0.0005)
+	testing.expect_value(test, seen.zones[24].dent_scale, 0.0005)
 	testing.expect_value(test, table[24].reaches[2], sim.Damage_Link{19, 0.4})
 	// zone 0, the unpainted cells: no dent and no group of its own, but its fire check
 	testing.expect_value(test, table[0].entry_count, 0)
-	testing.expect_value(test, table[0].dent_scale, 0)
+	testing.expect_value(test, seen.zones[0].entry_count, 0)
+	testing.expect_value(test, seen.zones[0].dent_scale, 0)
 	testing.expect_value(test, table[0].fire_share, 0.5)
 }
 

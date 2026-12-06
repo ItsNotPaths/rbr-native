@@ -7,7 +7,7 @@ import "core:fmt"
 import "core:math/linalg"
 import "core:os"
 import "core:strings"
-import sim "../vendor/gravlparty/sim/rbr"
+import dataset "../dataset"
 import "gltf"
 
 // What the game builds of a node's mesh, by the node's name.
@@ -243,7 +243,7 @@ CRACK_TEXTURE :: "common/ws_broken.dds"
 
 // The game's window slots for cracks: each window's exterior and interior glass.
 @(private = "file")
-WINDOW_MESHES := [sim.Window][2]string {
+WINDOW_MESHES := [dataset.Window][2]string {
 	.Windscreen  = {"e_window_f", "i_window_f"},
 	.Right_Front = {"e_window_rf", "i_window_rf"},
 	.Right_Back  = {"e_window_rb", "i_window_rb"},
@@ -253,7 +253,7 @@ WINDOW_MESHES := [sim.Window][2]string {
 }
 
 @(private = "file")
-window_of :: proc(name: string) -> Maybe(sim.Window) {
+window_of :: proc(name: string) -> Maybe(dataset.Window) {
 	lower := strings.to_lower(name, context.temp_allocator)
 	for meshes, window in WINDOW_MESHES do if lower == meshes[0] || lower == meshes[1] do return window
 	return nil
@@ -261,13 +261,13 @@ window_of :: proc(name: string) -> Maybe(sim.Window) {
 
 @(private = "file")
 Crack_Frame :: struct {
-	window: sim.Window,
+	window: dataset.Window,
 	centre: [3]f32, // render space, the file's vertices
 }
 
 // Each window's centre, the mean of the file vertices of the first of its meshes the file holds, as the game took it.
 @(private = "file")
-window_centres :: proc(nodes: []Car_Node) -> (centres: [sim.Window]Maybe([3]f32)) {
+window_centres :: proc(nodes: []Car_Node) -> (centres: [dataset.Window]Maybe([3]f32)) {
 	for node in nodes {
 		mesh := node.mesh.? or_continue
 		window := window_of(node.name).? or_continue
@@ -286,7 +286,7 @@ CRACK_ALONG :: 0.8 // per metre along the car (side windows)
 @(private = "file")
 CRACK_HEIGHT :: 2.0 // of its height per metre up
 @(private = "file")
-CRACK_HALF_CENTRES :: [sim.Crack_Half]f32 {
+CRACK_HALF_CENTRES :: [dataset.Crack_Half]f32 {
 	.Left  = 0.375,
 	.Right = 0.625,
 }

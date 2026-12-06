@@ -86,6 +86,12 @@ hull_problem :: proc(hull: sim.Hull) -> string {
 	return ""
 }
 
+// seen_damage.forms: how each zone of the body looks after a hit. Into table: a result this size by value is one this
+// compiler's code generation can hang on.
+load_seen_damage :: proc(path: string, table: ^dataset.Seen_Damage_Table, allocator := context.allocator) -> Load_Error {
+	return {load_form(path, table^, allocator)}
+}
+
 // tyres.forms: the seven tyre types a stage picks from.
 load_tyres :: proc(path: string, allocator := context.allocator) -> (tyres: sim.Tyre_Set, error: Load_Error) {
 	return tyres, {load_form(path, tyres, allocator)}

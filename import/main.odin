@@ -58,7 +58,8 @@ export_car_physics :: proc(game_directory, output_directory: string) -> Export_E
 	reader := Field_Reader{"exe", make([dynamic]string, context.temp_allocator)}
 	template := new(sim.Car, context.temp_allocator)
 	extract_engine(run, &template.engine, &reader)
-	extract_damage(run, &template.damage, &reader)
+	seen_damage := new(dataset.Seen_Damage_Table, context.temp_allocator)
+	extract_damage(run, &template.damage, seen_damage, &reader)
 	extract_car_constants(run, template, &reader)
 	tyres := new(sim.Tyre_Set, context.temp_allocator)
 	if tyre_file, error := archive_lsp(archive, "Physics/michelin/tyres.lsp"); error == .None {
@@ -103,6 +104,9 @@ export_car_physics :: proc(game_directory, output_directory: string) -> Export_E
 	write_forms(&builder, tyres^)
 	if !write_file_whole(path_join(output_directory, "tyres.forms"), builder.buf[:]) do return .Write_Failed
 	if !write_file_whole(path_join(output_directory, "damage.forms"), transmute([]u8)damage_forms(template^)) do return .Write_Failed
+	builder = strings.builder_make(context.temp_allocator)
+	write_forms(&builder, seen_damage^)
+	if !write_file_whole(path_join(output_directory, "seen_damage.forms"), builder.buf[:]) do return .Write_Failed
 	for car, car_index in CARS {
 		folder := path_join(output_directory, "cars", car)
 		if !make_folder(folder) do return .Write_Failed
