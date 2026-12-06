@@ -8,6 +8,21 @@ Car_Placement :: struct {
 	centre_of_gravity: [3]f32, // m, in the vehicle frame the files and the model share: the car frame's origin
 }
 
+// cars/<car>/cameras.forms: the car's own cameras, in the vehicle frame the files and the model share, sim axes; a
+// host takes the centre of gravity off as it does for the model. Up is always the car's.
+Car_Cameras :: struct {
+	bonnet:    Car_Camera, // low on the nose, the car drawn from outside
+	dashboard: Car_Camera, // on the centre line above the dashboard, the cockpit drawn
+	driver:    Car_Camera, // the driver's eyes, the cockpit drawn
+}
+
+Car_Camera :: struct {
+	position:      [3]f32, // m
+	target:        [3]f32, // m, the point it looks at
+	near:          f32, // m
+	field_of_view: f32, // rad, vertical
+}
+
 // materials.forms: every surface the game defined, by the name the stages' surfaces.forms use.
 Material_Table :: struct {
 	materials: []Named_Material,
@@ -217,5 +232,5 @@ Lamp :: enum {
 }
 
 // Bumped whenever rbr-import's output changes shape; an install stamped with another number imports again.
-DATASET_VERSION :: 1
+DATASET_VERSION :: 2
 DATASET_VERSION_FILE :: "dataset_version"

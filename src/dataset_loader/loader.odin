@@ -92,6 +92,11 @@ load_seen_damage :: proc(path: string, table: ^dataset.Seen_Damage_Table, alloca
 	return {load_form(path, table^, allocator)}
 }
 
+// cars/<car>/cameras.forms
+load_car_cameras :: proc(path: string, allocator := context.allocator) -> (cameras: dataset.Car_Cameras, error: Load_Error) {
+	return cameras, {load_form(path, cameras, allocator)}
+}
+
 // tyres.forms: the seven tyre types a stage picks from.
 load_tyres :: proc(path: string, allocator := context.allocator) -> (tyres: sim.Tyre_Set, error: Load_Error) {
 	return tyres, {load_form(path, tyres, allocator)}

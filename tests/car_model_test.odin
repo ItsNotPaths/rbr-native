@@ -1,12 +1,15 @@
 package tests
 
 import "core:encoding/endian"
+import "core:encoding/ini"
 import "core:encoding/json"
 import "core:fmt"
 import "core:math"
 import "core:os"
 import "core:slice"
+import "core:strings"
 import "core:testing"
+import "../src/dataset_loader"
 import importer "../src/importer"
 import "../src/gltf"
 
@@ -227,6 +230,42 @@ car_model_export_places_as_the_game_did :: proc(test: ^testing.T) {
 	testing.expect_value(test, texture_uri(document, by_name["car"]["extras"].(json.Object)["rbr"].(json.Object)["crack_texture"]), "../../textures/common/ws_broken.dds")
 	base := material["pbrMetallicRoughness"].(json.Object)["baseColorTexture"].(json.Object)["index"]
 	testing.expect_value(test, texture_uri(document, base), fmt.tprintf("../../textures/%s/accent_external.dds", cars[0]))
+
+	// the .ini's cameras in the sim's axes, with the near plane and the vertical angle the renderer used
+	cameras, cameras_error := dataset_loader.load_car_cameras(fmt.tprintf("%s/cars/%s/cameras.forms", out, cars[0]), context.temp_allocator)
+	if !testing.expect_value(test, cameras_error.problem, "") do return
+	testing.expect_value(test, cameras.bonnet.position, [3]f32{1, 3, 2})
+	testing.expect_value(test, cameras.bonnet.target, [3]f32{1, 0, 2})
+	testing.expect_value(test, cameras.bonnet.near, 0.1)
+	testing.expect(test, abs(cameras.bonnet.field_of_view - 0.9) < 1e-6)
+	testing.expect_value(test, cameras.driver.position, [3]f32{0.3, -1, 1})
+}
+
+// A camera section short of a value, or with one that does not read, stops the car's export.
+@(test)
+car_cameras_refuse_broken_sections :: proc(test: ^testing.T) {
+	defer free_all(context.temp_allocator)
+	whole := "[Cam_bonnet]\nFOV = 1\nNear = 0.1\nPos = 0 0 0\nTarget = 0 0 -1\n[Cam_bonnet2]\nFOV = 1\nNear = 0.1\nPos = 0 0 0\nTarget = 0 0 -1\n[Cam_internal]\nFOV = 1\nNear = 0.1\nPos = 0 0 0\nTarget = 0 0 -1\n"
+	cases := [?]struct {
+		name:     string,
+		old, new: string,
+	} {
+		{"whole", "", ""},
+		{"no section", "[Cam_internal]", "[Cam_other]"},
+		{"no field of view", "FOV = 1\nNear = 0.1\nPos = 0 0 0\nTarget = 0 0 -1\n[Cam_bonnet2]", "Near = 0.1\nPos = 0 0 0\nTarget = 0 0 -1\n[Cam_bonnet2]"},
+		{"two numbers", "Pos = 0 0 0\nTarget = 0 0 -1\n[Cam_bonnet2]", "Pos = 0 0\nTarget = 0 0 -1\n[Cam_bonnet2]"},
+		{"four numbers", "Pos = 0 0 0\nTarget = 0 0 -1\n[Cam_bonnet2]", "Pos = 0 0 0 0\nTarget = 0 0 -1\n[Cam_bonnet2]"},
+		{"not a number", "FOV = 1\nNear = 0.1\nPos = 0 0 0\nTarget = 0 0 -1\n[Cam_bonnet2]", "FOV = wide\nNear = 0.1\nPos = 0 0 0\nTarget = 0 0 -1\n[Cam_bonnet2]"},
+		{"empty", whole, ""},
+	}
+	for item in cases {
+		text := whole
+		if item.old != "" do text, _ = strings.replace(whole, item.old, item.new, 1, context.temp_allocator)
+		sections, error := ini.load_map_from_string(text, context.temp_allocator)
+		if !testing.expectf(test, error == nil, "%s: %v", item.name, error) do continue
+		_, export_error := importer.car_cameras(sections, "test car")
+		testing.expectf(test, (export_error == .None) == (item.name == "whole"), "%s: %v", item.name, export_error)
+	}
 }
 
 Car_Model_File :: struct {
@@ -254,6 +293,24 @@ FaceBlock0_Shader = CarPaint
 Predicate = on
 Switch = true
 SwitchBox = light_lf
+
+[Cam_bonnet]
+FOV = 1.2
+Near = 0.05
+Pos = 1 2 3
+Target = 1 2 0
+
+[Cam_bonnet2]
+FOV = 1.0
+Near = 0.15
+Pos = 0 1 -1
+Target = 0 1 -4
+
+[Cam_internal]
+FOV = 1.0
+Near = 0.2
+Pos = 0.3 1 -1
+Target = 0.3 0.8 -4
 `
 
 @(private = "file")

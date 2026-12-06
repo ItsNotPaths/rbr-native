@@ -28,7 +28,7 @@ Car_Sources :: struct {
 	shaders:  ini.Map, // <car>_shaders.ini, one section per material
 }
 
-// (hole car-model-export :tags asset :sev unchecked :needs (glb-writer)) Cars/<car>/<car>.sgc to cars/<car>/model.glb: the car's node tree in its bind pose under a root `car`, game node names, meshes as the game builds them, extras.rbr.view exterior or interior with the interior hidden, every surface's wheel set hidden with extras.rbr.surface, switched lights with extras.rbr.switch_box and predicate (the lit ones hidden). The ghost car is not exported.
+// (hole car-model-export :tags asset :sev unchecked :needs (glb-writer)) Cars/<car>/<car>.sgc to cars/<car>/model.glb: the car's node tree in its bind pose under a root `car`, game node names but the cameras (cameras.forms holds them), meshes as the game builds them, extras.rbr.view exterior or interior with the interior hidden, every surface's wheel set hidden with extras.rbr.surface, switched lights with extras.rbr.switch_box and predicate (the lit ones hidden). The ghost car is not exported.
 export_car_models :: proc(game_directory, output_directory: string) -> Export_Error {
 	cars := CARS
 	for folder, index in CAR_FOLDERS {
@@ -74,9 +74,10 @@ export_car_model :: proc(stem_path, car, output_directory: string) -> Export_Err
 	sources := Car_Sources{car = car, textures = path_join(output_directory, "textures")}
 	sources.nodes = read_ini_capped(fmt.tprintf("%s.ini", stem_path)) or_return
 	sources.shaders = read_ini_capped(fmt.tprintf("%s_shaders.ini", stem_path)) or_return
+	cameras := car_cameras(sources.nodes, car) or_return
 
 	builder := glb_builder("../../", nil)
-	// (hole car-model-pose :tags asset :sev missing-system :needs (car-model-export)) `car` is the vehicle frame; a host places it at the sim's pose times a move by minus the surface's centre-of-gravity, as the game did. The local demo drives the wheels (hub, carrier, spin), the hub carriers (a half turn more on the right), the link parts (turned from their bind pose to point at their Point_ dummies, the roll held by a body axis; the game's own cross product order is unread) and the hinged and mounted parts; the steering wheel and wipers still sit in their bind pose, and no node carries docs/scene.md's driven names.
+	// (hole car-model-pose :tags asset :sev missing-system :needs (car-model-export)) `car` is the vehicle frame; a host places it at the sim's pose times a move by minus the surface's centre-of-gravity, as the game did. The local demo drives the wheels (hub, carrier, spin), the hub carriers (a half turn more on the right), the link parts (turned from their bind pose to point at their Point_ dummies, the roll held by a body axis; the game's own cross product order is unread), the hinged and mounted parts, and the steering wheels by the car's steering wheel angle; the wipers still sit in their bind pose, and no node carries docs/scene.md's driven names.
 	root := add_node(&builder, "car")
 	if !os.exists(path_join(sources.textures, CRACK_TEXTURE)) do return car_model_problem(car, CRACK_TEXTURE, .Missing)
 	car_extras := make(json.Object, context.temp_allocator)
@@ -96,6 +97,7 @@ export_car_model :: proc(stem_path, car, output_directory: string) -> Export_Err
 		}
 		attach_to, attached := made[parent]
 		if !attached do continue // under a skipped root
+		if strings.has_prefix(node.name, "Cam_") do continue // a camera or its target
 		item := add_node(&builder, node.name)
 		made[node.identifier] = item
 		mirrored[node.identifier] = mirrored[parent] != (linalg.determinant(linalg.matrix3_from_matrix4(transmute(matrix[4, 4]f32)node.transform)) < 0)
@@ -130,6 +132,9 @@ export_car_model :: proc(stem_path, car, output_directory: string) -> Export_Err
 	append(&builder.scene.scenes[0].nodes, root)
 	folder := path_join(output_directory, "cars", car)
 	if !make_folder(folder) do return .Write_Failed
+	camera_forms := strings.builder_make(context.temp_allocator)
+	write_forms(&camera_forms, cameras)
+	if !write_file_whole(path_join(folder, "cameras.forms"), camera_forms.buf[:]) do return .Write_Failed
 	return write_glb(path_join(folder, "model.glb"), &builder.scene)
 }
 
@@ -356,7 +361,6 @@ named_texture :: proc(builder: ^Glb_Builder, sources: ^Car_Sources, friendly_nam
 }
 
 // A key of a section; a missing section has no keys.
-@(private = "file")
 ini_value :: proc(sections: ini.Map, section, key: string) -> (string, bool) {
 	values, has_section := sections[section]
 	if !has_section do return "", false
