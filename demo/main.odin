@@ -130,7 +130,7 @@ main :: proc() {
 		if show_collision || !has_car_model {
 			draw_car(car, local.tyre, state^)
 		} else {
-			draw_car_model(&car_model, &drawing, car, session.placement, local.tyre, state^, session.seen[session.seat].dents, world.world)
+			draw_car_model(&car_model, &drawing, local, session.placement, session.seen[session.seat].dents, world.world)
 		}
 		if show_brake_walls do draw_brake_walls(brake_walls, ground_material)
 		rl.EndMode3D()

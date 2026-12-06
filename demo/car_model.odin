@@ -202,16 +202,17 @@ node_drive :: proc(name: string) -> Car_Node_Drive {
 }
 
 // The vehicle frame at the body's pose less the centre of gravity; opaque parts first, then glass.
-draw_car_model :: proc(model: ^Car_Model, drawing: ^Drawing, car: sim.Car, placement: dataset.Car_Placement, tyre: sim.Tyre, state: sim.Car_State, dents: [256]f32, link: sim.World_Link) {
+draw_car_model :: proc(model: ^Car_Model, drawing: ^Drawing, seat: ^sim.Car_Seat, placement: dataset.Car_Placement, dents: [256]f32, link: sim.World_Link) {
+	car, state := seat.car, seat.state
 	update_dents(model, dents)
 	set_brightness(drawing, CAR_BRIGHTNESS)
 	body := linalg.matrix4_translate(state.body.position) * linalg.matrix4_from_quaternion(state.body.orientation)
 	poses: [sim.Corner]sim.Wheel_Pose
 	for wheel, corner in car.wheels {
 		wheel_state := state.wheels[corner]
-		poses[corner] = sim.wheel_pose(wheel.suspension, state.corners[corner], wheel.spring_damper.platform_height, tyre.hub_offset, wheel_state.travel, state.steering.rack, wheel_state.angle)
+		poses[corner] = sim.wheel_pose(wheel.suspension, state.corners[corner], wheel.spring_damper.platform_height, seat.tyre.hub_offset, wheel_state.travel, state.steering.rack, wheel_state.angle)
 	}
-	placing := Car_Placing{model, drawing, body, poses, state, car.hinges, car.mounts, link}
+	placing := Car_Placing{model, drawing, body, poses, seat, link}
 	root := sim_to_screen(body * linalg.matrix4_translate(-placement.centre_of_gravity))
 	slice.fill(model.placed, false)
 	place_car_node(&placing, model.root, root)
@@ -268,9 +269,7 @@ Car_Placing :: struct {
 	drawing: ^Drawing,
 	body:    matrix[4, 4]f32, // sim frame
 	poses:   [sim.Corner]sim.Wheel_Pose,
-	state:   sim.Car_State,
-	hinges:  [sim.Hinged_Part]sim.Hinge,
-	mounts:  [sim.Mounted_Part]sim.Mount,
+	seat:    ^sim.Car_Seat,
 	link:    sim.World_Link,
 }
 
@@ -284,7 +283,7 @@ place_car_node :: proc(placing: ^Car_Placing, index: int, parent_world: matrix[4
 		world = parent_world * node.local
 	case Wheel_Drive:
 		pose := placing.poses[drive.corner]
-		spin := linalg.matrix3_rotate(placing.state.wheels[drive.corner].angle, [3]f32{1, 0, 0})
+		spin := linalg.matrix3_rotate(placing.seat.state.wheels[drive.corner].angle, [3]f32{1, 0, 0})
 		world = sim_to_screen(placing.body * placed(pose.hub, pose.carrier * spin))
 	case Carrier_Drive:
 		pose := placing.poses[drive.corner]
@@ -292,22 +291,22 @@ place_car_node :: proc(placing: ^Car_Placing, index: int, parent_world: matrix[4
 		if drive.corner == .Front_Right || drive.corner == .Rear_Right do turn *= linalg.matrix3_rotate(f32(math.PI), [3]f32{0, 0, 1})
 		world = sim_to_screen(placing.body * placed(pose.hub, turn))
 	case Hinge_Drive:
-		hinge, swing := placing.hinges[drive.part], placing.state.hinges[drive.part]
+		hinge, swing := placing.seat.car.hinges[drive.part], placing.seat.state.hinges[drive.part]
 		about := linalg.matrix4_translate(hinge.point) * linalg.matrix4_rotate(swing.angle - hinge.start, hinge.axis) * linalg.matrix4_translate(-hinge.point)
 		world = with_car(placing, about) * parent_world * node.local
 		if swing.phase == .Torn_Off {
-			slot, has := placing.state.thrown_hinges[drive.part].?
-			if !has do return
+			prop, has := placing.seat.hinge_props[drive.part].?
+			if !has || !placing.seat.state.thrown_hinges[drive.part] do return
 			position, orientation := sim.hinge_pose(hinge, swing)
-			world = thrown(placing, slot, position, orientation) * world
+			world = thrown(placing, prop, position, orientation) * world
 		}
 	case Mount_Drive:
-		mount := placing.state.mounts[drive.part]
+		mount := placing.seat.state.mounts[drive.part]
 		world = with_car(placing, linalg.matrix4_translate(mount.offset)) * parent_world * node.local
 		if mount.phase == .Gone {
-			slot, has := placing.state.thrown_mounts[drive.part].?
-			if !has do return
-			world = thrown(placing, slot, placing.mounts[drive.part].point + mount.offset, 1) * world
+			prop, has := placing.seat.mount_props[drive.part].?
+			if !has || !placing.seat.state.thrown_mounts[drive.part] do return
+			world = thrown(placing, prop, placing.seat.car.mounts[drive.part].point + mount.offset, 1) * world
 		}
 	}
 	placing.model.worlds[index] = world
@@ -318,8 +317,8 @@ place_car_node :: proc(placing: ^Car_Placing, index: int, parent_world: matrix[4
 // From where a part torn off would hang on the car now to where its body is in the world, on screen; position and
 // orientation are the part's in the car frame.
 @(private = "file")
-thrown :: proc(placing: ^Car_Placing, slot: u32, position: [3]f32, orientation: quaternion128) -> matrix[4, 4]f32 {
-	pose := sim.slot_pose(placing.link, slot)
+thrown :: proc(placing: ^Car_Placing, prop: u32, position: [3]f32, orientation: quaternion128) -> matrix[4, 4]f32 {
+	pose := sim.prop_pose(placing.link, int(prop))
 	on_car := placing.body * placed(position, linalg.matrix3_from_quaternion(orientation))
 	in_world := placed(pose.position, linalg.matrix3_from_quaternion(pose.orientation))
 	return sim_to_screen(in_world) * linalg.inverse(sim_to_screen(on_car))
