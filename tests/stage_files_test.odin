@@ -242,7 +242,7 @@ collision_faces_up_with_each_corner_s_data :: proc(test: ^testing.T) {
 	triangle.uvs = {{1, 1, 1, 1}, {2, 2, 2, 2}, {3, 3, 3, 3}}
 	triangle.weights = {{1, 0}, {2, 0}, {3, 0}}
 	triangle.flags = {false, true}
-	scene := importer.ground_gltf({triangle})
+	scene := importer.ground_gltf({triangle}, {surface = "gravel"})
 	positions := slice.reinterpret([][3]f32, scene.binary[:36])
 	normal_up := (positions[1] - positions[0]).z * (positions[2] - positions[0]).x - (positions[1] - positions[0]).x * (positions[2] - positions[0]).z
 	testing.expect(test, normal_up > 0)

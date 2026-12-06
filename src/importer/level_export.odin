@@ -12,21 +12,22 @@ import "../gltf"
 
 UNDEFINED_SURFACE :: 0 // the surface id the game fell back to
 
-// (hole level-export :tags level :sev unchecked :needs (glb-writer)) each Maps/<stage>.col, .mat, .trk and .dls to stages/<stage>/: collision.glb (the ground, every triangle with its surface maps, uvs and weights), surfaces.forms (the maps of each wetness and wear, by surface name), route.forms (spline, timing lines, brake wall quads), prop_collision.forms (the .trk's prop shapes and placements). The root chunk's two record arrays (flat quads a wheel stands on) are not exported yet.
+// (hole level-export :tags level :sev unchecked :needs (glb-writer)) each Maps/<stage>.col, .mat, .trk and .dls to stages/<stage>/: collision.glb (the ground, every triangle with its surface maps, uvs and weights; the scene's extras.rbr the stage's name, road and conditions, by the exe's switches on the stage's number and its file's letter), surfaces.forms (the maps of each wetness and wear, by surface name), route.forms (spline, timing lines, brake wall quads), prop_collision.forms (the .trk's prop shapes and placements). The root chunk's two record arrays (flat quads a wheel stands on) are not exported yet.
 export_levels :: proc(game_directory, output_directory: string, progress: ^Export_Progress) -> Export_Error {
-	exe_image, exe_error := read_file_capped(path_join(game_directory, "RichardBurnsRally_SSE.exe"), exe_emulator.MOST_BYTES, context.temp_allocator)
-	if exe_error != .None do return .Bad_Input
-	run, load_error := exe_emulator.load(exe_image, context.temp_allocator)
-	if load_error != .None do return .Bad_Input
+	run, has_run := open_game_exe(game_directory)
+	if !has_run do return .Bad_Input
 	defer exe_emulator.close(run)
 	reader := Field_Reader{"exe", make([dynamic]string, context.temp_allocator)}
 	names := extract_surface_names(run, &reader)
+	stage_names, has_stage_names := find_stage_names(run, &reader)
+	stage_surfaces, has_stage_surfaces := find_stage_surfaces(run, &reader)
+	texts := read_game_texts(game_directory, &reader)
 	// a surface physics.lsp does not define read as Undefined in the game
 	defined := make(map[string]bool, context.temp_allocator)
 	for material in physics_materials(game_directory, &reader) do defined[material.name] = true
 	for &entry in names do if name, named := entry.?; named && !defined[name] do entry = names[UNDEFINED_SURFACE]
 	for problem in reader.problems do log.warn(problem)
-	if len(reader.problems) > 0 do return .Bad_Input
+	if len(reader.problems) > 0 || !has_stage_names || !has_stage_surfaces do return .Bad_Input
 
 	maps := path_join(game_directory, "Maps")
 	entries, error := os.read_all_directory_by_path(maps, context.temp_allocator)
@@ -40,13 +41,15 @@ export_levels :: proc(game_directory, output_directory: string, progress: ^Expor
 		runtime.DEFAULT_TEMP_ALLOCATOR_TEMP_GUARD()
 		stem := entry.name[:len(entry.name) - len(".col")]
 		folder := path_join(output_directory, "stages", strings.to_lower(stem, context.temp_allocator))
-		export_level(path_join(maps, stem), folder, &names) or_return
+		header, has_header := stage_header(run, stage_names, stage_surfaces, texts, stem)
+		if !has_header do return stage_problem(stem, "the exe's name and road for its number", .Missing)
+		export_level(path_join(maps, stem), folder, &names, header) or_return
 	}
 	return .None
 }
 
 @(private = "file")
-export_level :: proc(stem, folder: string, names: ^Surface_Names) -> Export_Error {
+export_level :: proc(stem, folder: string, names: ^Surface_Names, header: gltf.Scene_Header) -> Export_Error {
 	files: [4][]u8
 	for extension, index in ([]string{"col", "mat", "trk", "dls"}) {
 		error: Read_Error
@@ -73,7 +76,7 @@ export_level :: proc(stem, folder: string, names: ^Surface_Names) -> Export_Erro
 	for &triangle in ground do for &index in triangle.maps do index = min(index, undefined_map)
 
 	if !make_folder(folder) do return .Write_Failed
-	write_glb(path_join(folder, "collision.glb"), ground_gltf(ground)) or_return
+	write_glb(path_join(folder, "collision.glb"), ground_gltf(ground, header)) or_return
 	builder := strings.builder_make(context.temp_allocator)
 	write_forms(&builder, surfaces)
 	if !write_file_whole(path_join(folder, "surfaces.forms"), builder.buf[:]) do return .Write_Failed
@@ -160,7 +163,7 @@ enum_by_name :: proc($Kind: typeid, word: string) -> (Kind, bool) {
 // One primitive, three corners of its own per triangle so each triangle keeps its surface data:
 // _SURFACE (map A, map B, the blend toward B, the ray weight; bit 7 of the last two is the triangle's flag beside it) and
 // _SURFACE_UV (u, v on map A, then on map B).
-ground_gltf :: proc(triangles: []Stage_Triangle) -> ^gltf.Gltf {
+ground_gltf :: proc(triangles: []Stage_Triangle, header: gltf.Scene_Header) -> ^gltf.Gltf {
 	context.allocator = context.temp_allocator
 	count := 3 * len(triangles)
 	positions, surfaces, uvs := make([][3]f32, count), make([][4]u8, count), make([][4]u8, count)
@@ -185,5 +188,6 @@ ground_gltf :: proc(triangles: []Stage_Triangle) -> ^gltf.Gltf {
 	append(&scene.nodes, gltf.Node{name = "ground", mesh = 0})
 	append(&scene.scenes, gltf.Scene{})
 	append(&scene.scenes[0].nodes, 0)
+	gltf.set_scene_header(scene, 0, header)
 	return scene
 }

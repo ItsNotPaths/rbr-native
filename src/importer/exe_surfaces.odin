@@ -47,19 +47,13 @@ lists_surface :: proc(run: ^exe_emulator.Run, entries: []u8) -> bool {
 }
 
 // Bytes of the image at an address, as mapped; false past its end.
-@(private = "file")
 image_bytes :: proc(run: ^exe_emulator.Run, address: u32, size: int) -> ([]u8, bool) {
 	offset := int(address) - int(run.base)
 	if !inside(run.image, offset, size) do return nil, false
 	return run.image[offset:][:size], true
 }
 
-// a NUL ended name in the image, at most 128 bytes
-@(private = "file")
+// a NUL ended ASCII text in the image
 image_text :: proc(run: ^exe_emulator.Run, address: u32) -> (string, bool) {
-	offset := int(address) - int(run.base)
-	if offset < 0 || offset >= len(run.image) do return "", false
-	rest := run.image[offset:][:min(128, len(run.image) - offset)]
-	for character, end in rest do if character == 0 do return string(rest[:end]), true
-	return "", false
+	return ascii_text(run.image, int(address) - int(run.base))
 }

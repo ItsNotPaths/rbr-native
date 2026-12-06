@@ -53,6 +53,7 @@ main :: proc() {
 	add_bounds(&writer)
 	add_route(&writer)
 	append(&writer.level.scenes, writer.scene)
+	gltf.set_scene_header(&writer.level, 0, {name = "Test ground", surface = "gravel"}) // every kind of ground; the car set up as for gravel
 	bytes, error := gltf.encode_glb(&writer.level)
 	if error != nil {
 		fmt.eprintln("rbr-levelgen:", error)

@@ -9,6 +9,7 @@ import "core:math/linalg"
 import "core:os"
 import "core:strings"
 import dataset "../dataset"
+import "../exe_emulator"
 import "../gltf"
 
 // What the game builds of a node's mesh, by the node's name.
@@ -27,8 +28,20 @@ Car_Sources :: struct {
 	shaders:  ini.Map, // <car>_shaders.ini, one section per material
 }
 
-// (hole car-model-export :tags asset :sev unchecked :needs (glb-writer)) Cars/<car>/<car>.sgc to cars/<car>/model.glb: the car's node tree in its bind pose under a root `car`, game node names but the cameras (cameras.forms holds them), meshes as the game builds them, extras.rbr.view exterior or interior with the interior hidden, every surface's wheel set hidden with extras.rbr.surface, switched lights with extras.rbr.switch_box and predicate (the lit ones hidden). The ghost car is not exported.
+// (hole car-model-export :tags asset :sev unchecked :needs (glb-writer)) Cars/<car>/<car>.sgc to cars/<car>/model.glb: the scene's extras.rbr.name the car's name from the exe's switch over the car slots, the car's node tree in its bind pose under a root `car`, game node names but the cameras (cameras.forms holds them), meshes as the game builds them, extras.rbr.view exterior or interior with the interior hidden, every surface's wheel set hidden with extras.rbr.surface, switched lights with extras.rbr.switch_box and predicate (the lit ones hidden). The ghost car is not exported.
 export_car_models :: proc(game_directory, output_directory: string, progress: ^Export_Progress) -> Export_Error {
+	run, has_run := open_game_exe(game_directory)
+	if !has_run do return .Bad_Input
+	defer exe_emulator.close(run)
+	reader := Field_Reader{"exe", make([dynamic]string, context.temp_allocator)}
+	names := extract_car_names(run, &reader)
+	for problem in reader.problems do log.warn(problem)
+	if len(reader.problems) > 0 do return .Bad_Input
+	return export_named_car_models(game_directory, output_directory, names, progress)
+}
+
+// The car models, each named as given, in CARS' order.
+export_named_car_models :: proc(game_directory, output_directory: string, names: [len(CARS)]string, progress: ^Export_Progress) -> Export_Error {
 	cars := CARS
 	start_units(progress, len(CAR_FOLDERS))
 	for folder, index in CAR_FOLDERS {
@@ -38,7 +51,7 @@ export_car_models :: proc(game_directory, output_directory: string, progress: ^E
 		if !found do return car_model_problem(car, "sgc", .Missing)
 		runtime.DEFAULT_TEMP_ALLOCATOR_TEMP_GUARD()
 		context.allocator = context.temp_allocator // the glTF builder's arrays go with the car
-		export_car_model(stem, car, output_directory) or_return
+		export_car_model(stem, car, names[index], output_directory) or_return
 	}
 	return .None
 }
@@ -67,7 +80,7 @@ read_car_model_nodes :: proc(game_directory, folder: string) -> (nodes: []Car_No
 }
 
 @(private = "file")
-export_car_model :: proc(stem_path, car, output_directory: string) -> Export_Error {
+export_car_model :: proc(stem_path, car, name, output_directory: string) -> Export_Error {
 	data, read_error := read_file_capped(fmt.tprintf("%s.sgc", stem_path), CAR_MODEL_MOST_BYTES, context.temp_allocator)
 	if read_error != .None do return car_model_problem(car, "sgc", read_error)
 	nodes, error := read_car_model(data, context.temp_allocator)
@@ -131,6 +144,7 @@ export_car_model :: proc(stem_path, car, output_directory: string) -> Export_Err
 	}
 	append(&builder.scene.scenes, gltf.Scene{})
 	append(&builder.scene.scenes[0].nodes, root)
+	gltf.set_scene_header(&builder.scene, 0, {name = name})
 	folder := path_join(output_directory, "cars", car)
 	if !make_folder(folder) do return .Write_Failed
 	camera_forms := strings.builder_make(context.temp_allocator)

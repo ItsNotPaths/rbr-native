@@ -98,6 +98,10 @@ stages/<stage>/collision.glb     the level (below), with surfaces.forms and rout
 What a sim needs from a stage. The sim never reads files: the host reads the level and hands the sim
 plain arrays (`load_level(corners, codes)`, as gravlparty's `sim_load_mesh`).
 
+- The shown scene's `extras.rbr` says what the level is: `surface` (`gravel`, `tarmac` or `snow`, required: the
+  road the car is set up for, and so its tyres; the ground's grip stays each triangle's own), `name` and
+  `conditions` (the time of day or weather) as the game shows them. The importer takes RBR's from the exe by the stage's
+  number and its file's letter. A car's `model.glb` carries its `name` the same way.
 - `collision.glb`: triangles only, in glTF's frame like every asset. When a triangle is one surface, each
   primitive's material name is a 4 byte surface code (`GRVL`), the same codes as gravlparty.
 - A game whose ground varies inside a triangle keeps its own data in custom vertex attributes (glTF's `_NAME`
@@ -113,6 +117,8 @@ plain arrays (`load_level(corners, codes)`, as gravlparty's `sim_load_mesh`).
 - Surfaces: one table per game, name or code to parameters. The sim reads it with the car.
 
 A level made by hand or by a tool (`rbr-levelgen`) is one standard glb, with no files beside it:
+
+- Its scene's `extras.rbr` as above: `{"name": "My stage", "surface": "gravel"}`.
 
 - Every triangle in the scene is ground; nodes may use a matrix or translation, rotation and scale, meshes may be
   indexed or not. Each primitive's material name is a surface's base name (`Gravel_Fine_Shallow`): the host picks the

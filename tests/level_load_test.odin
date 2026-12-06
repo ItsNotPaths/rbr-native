@@ -58,7 +58,7 @@ loader_refuses_broken_ground :: proc(test: ^testing.T) {
 		{"no uvs", proc(scene: ^gltf.Gltf) {delete_key(&scene.meshes[0].primitives[0].attributes, "_SURFACE_UV")}},
 	}
 	for item in cases {
-		scene := importer.ground_gltf(sample_stage_triangles())
+		scene := importer.ground_gltf(sample_stage_triangles(), {surface = "gravel"})
 		item.patch(scene)
 		data, _ := gltf.encode_glb(scene)
 		_, problem := dataset_loader.read_ground(data, 2)
@@ -147,7 +147,7 @@ sample_stage_triangles :: proc() -> []importer.Stage_Triangle {
 
 @(private = "file")
 sample_ground_glb :: proc() -> []u8 {
-	data, _ := gltf.encode_glb(importer.ground_gltf(sample_stage_triangles()))
+	data, _ := gltf.encode_glb(importer.ground_gltf(sample_stage_triangles(), {surface = "gravel"}))
 	return data
 }
 

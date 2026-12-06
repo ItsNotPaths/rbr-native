@@ -131,11 +131,14 @@ car_model_export_places_as_the_game_did :: proc(test: ^testing.T) {
 		write_test_file(test, fmt.tprintf("%s/textures/common/ws_broken.dds", out), transmute([]u8)string("DDS "))
 	}
 	progress: importer.Export_Progress
-	testing.expect_value(test, importer.export_car_models(game, out, &progress), importer.Export_Error.None)
+	names := [len(importer.CARS)]string{0 = "Test Car"}
+	testing.expect_value(test, importer.export_named_car_models(game, out, names, &progress), importer.Export_Error.None)
 	testing.expect_value(test, progress.units_done, len(importer.CARS)) // the install screen's count reaches its end
 
 	document, binary, parsed := read_output_glb(test, fmt.tprintf("%s/cars/%s/model.glb", out, cars[0]))
 	if document == nil do return
+	scene := document["scenes"].(json.Array)[0].(json.Object)
+	testing.expect_value(test, scene["extras"].(json.Object)["rbr"].(json.Object)["name"].(json.String), "Test Car")
 	nodes := document["nodes"].(json.Array)
 	by_name := make(map[string]json.Object, context.temp_allocator)
 	parents := make(map[int]int, context.temp_allocator)

@@ -74,7 +74,8 @@ Variant :: struct {
 }
 
 Scene :: struct {
-	nodes: [dynamic]int,
+	nodes:  [dynamic]int,
+	extras: json.Object `json:",omitempty"`, // extras.rbr: the scene's Scene_Header
 }
 Node :: struct {
 	name:        string `json:",omitempty"`,
@@ -381,6 +382,17 @@ hide_node :: proc(gltf: ^Gltf, node: int) {
 	extensions := gltf.nodes[node].extensions.? or_else {}
 	extensions.visibility = Visibility{visible = false}
 	gltf.nodes[node].extensions = extensions
+}
+
+// The scene's extras.rbr, each field the header has.
+set_scene_header :: proc(gltf: ^Gltf, scene: int, header: Scene_Header) {
+	fields := make(json.Object)
+	if name, named := header.name.?; named do fields["name"] = name
+	if surface, has_surface := header.surface.?; has_surface do fields["surface"] = surface
+	if conditions, has_conditions := header.conditions.?; has_conditions do fields["conditions"] = conditions
+	extras := make(json.Object)
+	extras["rbr"] = fields
+	gltf.scenes[scene].extras = extras
 }
 
 // The .glb file: header, JSON chunk padded with spaces, then the binary chunk padded with zeros when there is one.

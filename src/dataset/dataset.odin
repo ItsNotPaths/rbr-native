@@ -48,6 +48,24 @@ Surface_Map :: struct {
 	width, height: int,
 	surfaces:      []u8, // into names, row by row
 }
+// The road a stage is, in its glb scene's extras.rbr.surface: the car's setup and its tyres follow it.
+Road_Surface :: enum {
+	Gravel,
+	Tarmac,
+	Snow,
+}
+
+ROAD_SURFACE_NAMES := [Road_Surface]string {
+	.Gravel = "gravel",
+	.Tarmac = "tarmac",
+	.Snow   = "snow",
+}
+
+road_surface_named :: proc(name: string) -> (surface: Road_Surface, found: bool) {
+	for each in Road_Surface do if ROAD_SURFACE_NAMES[each] == name do return each, true
+	return
+}
+
 Wetness :: enum {
 	Dry,
 	Damp,
@@ -232,5 +250,5 @@ Lamp :: enum {
 }
 
 // Bumped whenever rbr-import's output changes shape; an install stamped with another number imports again.
-DATASET_VERSION :: 6
+DATASET_VERSION :: 7
 DATASET_VERSION_FILE :: "dataset_version"

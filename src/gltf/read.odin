@@ -199,20 +199,52 @@ Read_Error :: enum {
 	Wrong_Type, // an accessor not of the component type and type asked
 }
 
+GLB_HEADER_BYTES :: 20 // the file's header and the JSON chunk's
+
+// The JSON chunk's size from a glb's first GLB_HEADER_BYTES; file_bytes: the whole file's size.
+glb_text_size :: proc(header: []u8, file_bytes: int) -> (text_bytes: int, error: Read_Error) {
+	if file_bytes > GLB_MOST_BYTES do return 0, .Too_Large
+	if len(header) < GLB_HEADER_BYTES || string(header[:4]) != "glTF" || endian.unchecked_get_u32le(header[4:]) != 2 do return 0, .Not_Glb
+	if int(endian.unchecked_get_u32le(header[8:])) != file_bytes || string(header[16:20]) != "JSON" do return 0, .Bad_Layout
+	text_bytes = int(endian.unchecked_get_u32le(header[12:]))
+	if text_bytes > file_bytes - GLB_HEADER_BYTES do return 0, .Bad_Layout
+	return text_bytes, .None
+}
+
 // The JSON and the binary chunk of a .glb; a glb without a binary chunk gives none.
 split_glb :: proc(data: []u8) -> (text: []u8, binary: []u8, error: Read_Error) {
-	if len(data) > GLB_MOST_BYTES do return nil, nil, .Too_Large
-	if len(data) < 20 || string(data[:4]) != "glTF" || endian.unchecked_get_u32le(data[4:]) != 2 do return nil, nil, .Not_Glb
-	if int(endian.unchecked_get_u32le(data[8:])) != len(data) || string(data[16:20]) != "JSON" do return nil, nil, .Bad_Layout
-	text_bytes := int(endian.unchecked_get_u32le(data[12:]))
-	if text_bytes > len(data) - 20 do return nil, nil, .Bad_Layout
-	text = data[20:][:text_bytes]
-	rest := data[20 + text_bytes:]
+	text_bytes := glb_text_size(data, len(data)) or_return
+	text = data[GLB_HEADER_BYTES:][:text_bytes]
+	rest := data[GLB_HEADER_BYTES + text_bytes:]
 	if len(rest) == 0 do return text, nil, .None
 	if len(rest) < 8 || string(rest[4:8]) != "BIN\x00" do return nil, nil, .Bad_Layout
 	binary_bytes := int(endian.unchecked_get_u32le(rest))
 	if binary_bytes > len(rest) - 8 do return nil, nil, .Bad_Layout
 	return text, rest[8:][:binary_bytes], .None
+}
+
+// What the game knows of a whole scene, from its extras.rbr: a level's or a car model's.
+Scene_Header :: struct {
+	name:       Maybe(string), // as the game shows it
+	surface:    Maybe(string), // a level's road: gravel, tarmac or snow, which sets the car up and picks its tyres
+	conditions: Maybe(string), // a level's time of day or weather, as the game shows them
+}
+
+// The shown scene's header; a glb without scenes has an empty one.
+read_scene_header :: proc(text: []u8, allocator := context.allocator) -> (header: Scene_Header, error: Read_Error) {
+	scenes: struct {
+		scene:  Maybe(int),
+		scenes: []struct {
+			extras: struct {
+				rbr: Scene_Header,
+			},
+		},
+	}
+	if json.unmarshal(text, &scenes, allocator = allocator) != nil do return {}, .Bad_Json
+	if len(scenes.scenes) == 0 do return {}, .None
+	shown := scenes.scene.? or_else 0
+	if shown < 0 || shown >= len(scenes.scenes) do return {}, .Bad_Layout
+	return scenes.scenes[shown].extras.rbr, .None
 }
 
 read_gltf :: proc(text: []u8, allocator := context.allocator) -> (gltf: Read_Gltf, error: Read_Error) {
