@@ -3,6 +3,7 @@ package importer
 import "base:runtime"
 import "core:encoding/json"
 import "core:fmt"
+import "core:log"
 import "core:os"
 import "core:slice"
 import "core:strings"
@@ -522,6 +523,6 @@ file_name :: proc(name: string) -> string {
 
 @(private = "file")
 stage_model_problem :: proc(stage, file: string, error: Read_Error) -> Export_Error {
-	fmt.eprintfln("%s: %s: %v", stage, file, error)
+	log.warnf("%s: %s: %v", stage, file, error)
 	return .Bad_Input
 }

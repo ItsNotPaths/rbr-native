@@ -1,6 +1,6 @@
 package importer
 
-import "core:fmt"
+import "core:log"
 import "core:strings"
 import "../dataset"
 
@@ -41,7 +41,7 @@ export_prop_bodies :: proc(game_directory, output_directory: string) -> Export_E
 		}
 		append(&bodies, dataset.Named_Prop_Body{name, prop_body(&reader, name, def.layers[:])})
 	}
-	for problem in reader.problems do fmt.eprintln(problem)
+	for problem in reader.problems do log.warn(problem)
 	if len(reader.problems) > 0 do return .Bad_Input
 	if !make_folder(output_directory) do return .Write_Failed
 	builder := strings.builder_make(context.temp_allocator)
@@ -84,7 +84,7 @@ stage_prop_collision :: proc(stem: string, shapes: []Prop_Shape, names: ^Surface
 		if len(shape.points) > 0 {
 			surface, named := names[shape.surface].?
 			if !named {
-				fmt.eprintfln("%s: prop %s: surface id %d has no name in the exe", stem, shape.name, shape.surface)
+				log.warnf("%s: prop %s: surface id %d has no name in the exe", stem, shape.name, shape.surface)
 				return {}, .Bad_Input
 			}
 			entry.solid = dataset.Solid_Part{surface, shape.points}

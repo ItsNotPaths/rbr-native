@@ -11,7 +11,8 @@ gravlparty (`sim/rbr/`), which is vendored and never edited here. The line betwe
 
 Every package is under `src/`:
 
-- `importer/`: `rbr-import <game> <out>`, the game's files to glb, dds, levels and the car dataset.
+- `importer/`: the game's files to glb, dds, levels and the car dataset, one export at a time.
+- `import_command/`: `rbr-import <game> <out>`, every export of importer/.
 - `gltf/`: glb reading and writing.
 - `dataset/`: the files rbr-import writes and the dataset loader reads.
 - `exe_emulator/`: the player's exe in Unicorn, to run its functions and find its data by byte pattern.

@@ -4,6 +4,7 @@ import "base:runtime"
 import "core:encoding/ini"
 import "core:encoding/json"
 import "core:fmt"
+import "core:log"
 import "core:math/linalg"
 import "core:os"
 import "core:strings"
@@ -374,6 +375,6 @@ read_ini_capped :: proc(path: string) -> (ini.Map, Export_Error) {
 
 @(private = "file")
 car_model_problem :: proc(car, file: string, error: Read_Error) -> Export_Error {
-	fmt.eprintfln("%s: %s: %v", car, file, error)
+	log.warnf("%s: %s: %v", car, file, error)
 	return .Bad_Input
 }

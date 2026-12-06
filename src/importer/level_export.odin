@@ -2,6 +2,7 @@ package importer
 
 import "base:runtime"
 import "core:fmt"
+import "core:log"
 import "core:os"
 import "core:slice"
 import "core:strings"
@@ -24,7 +25,7 @@ export_levels :: proc(game_directory, output_directory: string) -> Export_Error 
 	defined := make(map[string]bool, context.temp_allocator)
 	for material in physics_materials(game_directory, &reader) do defined[material.name] = true
 	for &entry in names do if name, named := entry.?; named && !defined[name] do entry = names[UNDEFINED_SURFACE]
-	for problem in reader.problems do fmt.eprintln(problem)
+	for problem in reader.problems do log.warn(problem)
 	if len(reader.problems) > 0 do return .Bad_Input
 
 	maps := path_join(game_directory, "Maps")
@@ -84,7 +85,7 @@ export_level :: proc(stem, folder: string, names: ^Surface_Names) -> Export_Erro
 
 @(private = "file")
 stage_problem :: proc(stem, file: string, error: Read_Error) -> Export_Error {
-	fmt.eprintfln("%s: %s: %v", stem, file, error)
+	log.warnf("%s: %s: %v", stem, file, error)
 	return .Bad_Input
 }
 
@@ -92,7 +93,7 @@ stage_problem :: proc(stem, file: string, error: Read_Error) -> Export_Error {
 // name ends in its wetness and wear, which the game matched to pick the set.
 stage_surfaces :: proc(stem: string, sets: []Surface_Set, names: ^Surface_Names) -> (surfaces: dataset.Stage_Surfaces, error: Export_Error) {
 	if len(sets) == 0 || len(sets[0].maps) >= 256 {
-		fmt.eprintfln("%s: %d surface sets, %d maps in the first", stem, len(sets), len(sets) > 0 ? len(sets[0].maps) : 0)
+		log.warnf("%s: %d surface sets, %d maps in the first", stem, len(sets), len(sets) > 0 ? len(sets[0].maps) : 0)
 		return {}, .Bad_Input
 	}
 	used: [256]bool
@@ -104,7 +105,7 @@ stage_surfaces :: proc(stem: string, sets: []Surface_Set, names: ^Surface_Names)
 		if !is_used do continue
 		name, named := names[id].?
 		if !named {
-			fmt.eprintfln("%s: surface id %d has no name in the exe", stem, id)
+			log.warnf("%s: surface id %d has no name in the exe", stem, id)
 			return {}, .Bad_Input
 		}
 		index, listed := slice.linear_search(stage_names[:], name)
@@ -121,11 +122,11 @@ stage_surfaces :: proc(stem: string, sets: []Surface_Set, names: ^Surface_Names)
 		wetness, has_wetness := enum_by_name(dataset.Wetness, len(words) >= 2 ? words[len(words) - 2] : "")
 		wear, has_wear := enum_by_name(dataset.Wear, len(words) >= 1 ? words[len(words) - 1] : "")
 		if !has_wetness || !has_wear {
-			fmt.eprintfln("%s: surface set %q names no wetness and wear", stem, set.name)
+			log.warnf("%s: surface set %q names no wetness and wear", stem, set.name)
 			return {}, .Bad_Input
 		}
 		if len(set.maps) != len(sets[0].maps) {
-			fmt.eprintfln("%s: surface set %q has %d maps, the first %d", stem, set.name, len(set.maps), len(sets[0].maps))
+			log.warnf("%s: surface set %q has %d maps, the first %d", stem, set.name, len(set.maps), len(sets[0].maps))
 			return {}, .Bad_Input
 		}
 		maps := make([]dataset.Surface_Map, len(set.maps) + 1, context.temp_allocator)

@@ -1,7 +1,8 @@
-// rbr-import <game directory> <output directory>: the game's files to the asset files and level of docs/scene.md.
+// The game's files to the asset files and level of docs/scene.md, one export at a time; problems go to context.logger.
 package importer
 
 import "core:fmt"
+import "core:log"
 import "../exe_emulator"
 import "core:os"
 import "core:path/filepath"
@@ -29,21 +30,6 @@ EXPORTS :: [?]Export {
 	{"prop bodies", export_prop_bodies},
 	{"levels", export_levels},
 	{"car physics", export_car_physics},
-}
-
-main :: proc() {
-	if len(os.args) != 3 {
-		fmt.eprintln("usage: rbr-import <game directory> <output directory>")
-		os.exit(2)
-	}
-	game_directory, output_directory := os.args[1], os.args[2]
-	failed := false
-	for export in EXPORTS {
-		error := export.procedure(game_directory, output_directory)
-		fmt.printfln("%s: %v", export.name, error)
-		failed ||= error != .None
-	}
-	if failed do os.exit(1)
 }
 
 // (hole car-physics-import :tags physics :sev unchecked :needs (rbz-reader lsp-reader)) physics.rbz and the exe to cars/<car>/car.forms, the values shared by every surface, and <surface>.forms, its own values then (from "car.forms" :car); tyres.forms, the seven tyre types. Keys are the sim's field names in kebab case, SI units; the exe's values first, the files over them, as the game took them.
@@ -96,7 +82,7 @@ export_car_physics :: proc(game_directory, output_directory: string) -> Export_E
 			import_part_hulls(result, nodes, &reader)
 		}
 	}
-	for problem in reader.problems do fmt.eprintln(problem)
+	for problem in reader.problems do log.warn(problem)
 	if len(reader.problems) > 0 do return .Bad_Input
 
 	if !make_folder(output_directory) do return .Write_Failed

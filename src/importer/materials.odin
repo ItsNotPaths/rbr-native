@@ -1,6 +1,6 @@
 package importer
 
-import "core:fmt"
+import "core:log"
 import "core:strings"
 import "../dataset"
 import sim "../../vendor/gravlparty/sim/rbr"
@@ -8,7 +8,7 @@ import sim "../../vendor/gravlparty/sim/rbr"
 export_materials :: proc(game_directory, output_directory: string) -> Export_Error {
 	reader := Field_Reader{"physics.lsp", make([dynamic]string, context.temp_allocator)}
 	materials := physics_materials(game_directory, &reader)
-	for problem in reader.problems do fmt.eprintln(problem)
+	for problem in reader.problems do log.warn(problem)
 	if len(reader.problems) > 0 do return .Bad_Input
 	if !make_folder(output_directory) do return .Write_Failed
 	builder := strings.builder_make(context.temp_allocator)

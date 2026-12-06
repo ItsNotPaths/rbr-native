@@ -9,7 +9,7 @@ cmake -S vendor/unicorn -B vendor/unicorn/build -G Ninja -DCMAKE_BUILD_TYPE=Rele
 ninja -C vendor/unicorn/build >/dev/null
 (cd vendor/gravlparty/sim && zig build -Drelease)
 mkdir -p build
-odin build src/importer -out:build/rbr-import -vet -strict-style
+odin build src/import_command -out:build/rbr-import -vet -strict-style
 odin build src/test_ground -out:build/rbr-levelgen -vet -strict-style
 odin build src/demo -out:build/demo -vet -strict-style
 odin build src/drive_compare -out:build/drive-compare -vet -strict-style
