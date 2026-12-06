@@ -2,7 +2,9 @@
 package unicorn
 
 when ODIN_OS == .Windows {
-	foreign import library "../../vendor/unicorn/build/unicorn.lib"
+	// Unicorn builds against the DLL C runtime, as raylib's library does; the static one stays out
+	@(extra_linker_flags = "/NODEFAULTLIB:libcmt")
+	foreign import library {"../../vendor/unicorn/build/unicorn.lib", "system:msvcrt.lib", "system:ucrt.lib", "system:vcruntime.lib"}
 } else {
 	foreign import library {"../../vendor/unicorn/build/libunicorn.a", "system:pthread", "system:m"}
 }
