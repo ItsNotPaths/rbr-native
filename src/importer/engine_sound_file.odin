@@ -24,9 +24,9 @@ Engine_File_Recording :: struct {
 
 // An .eng: "ENGI", u32 version (0x100, or 0x101 with a trailer), u32 point count, u32 layers per point; then per
 // point and layer a PART (u32 version, rpm, load 0 or 100, 4 unread bytes) holding one WAVE (u32 version, rate,
-// sample count, the s16 samples, u32 mark count, marks of u32 whole and u32 sixteenths of 65536). A mark is
-// one-based. The trailer, read by nothing: u32 count, then two f32 lists of it. Files with a second WAVE in a PART
-// never loaded in the game, and are refused here.
+// sample count, the s16 samples, u32 mark count, marks of u32 whole and u32 sixteenths of 65536). The trailer,
+// read by nothing: u32 count, then two f32 lists of it. Files with a second WAVE in a PART never loaded in the
+// game, and are refused here.
 // (hole engine-sound-file :tags asset :sev unchecked) every count capped and inside the file; two layers per point,
 // rpm ascending; marks ascending inside the samples, enough of them for the random restart.
 read_engine_file :: proc(data: []u8, allocator := context.allocator) -> (points: []Engine_File_Point, error: Read_Error) {
@@ -106,9 +106,8 @@ take_wave :: proc(cursor: ^Byte_Cursor, allocator: mem.Allocator) -> (recording:
 	recording.marks = make([]f32, mark_count, allocator)
 	for &mark, index in recording.marks {
 		whole, sixteenths := take_word(cursor) or_return, take_word(cursor) or_return
-		if int(whole) > sample_count || sixteenths > 0xffff do return {}, .Bad_Layout
-		// some first marks are 0, one before the recording; the game read a sample before it
-		mark = f32(max(0, f64(whole) - 1 + f64(sixteenths) / 65536))
+		if int(whole) >= sample_count || sixteenths > 0xffff do return {}, .Bad_Layout
+		mark = f32(f64(whole) + f64(sixteenths) / 65536)
 		if index > 0 && mark <= recording.marks[index - 1] do return {}, .Bad_Layout
 	}
 	return

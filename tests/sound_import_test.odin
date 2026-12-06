@@ -131,9 +131,7 @@ engine_file_reads_points :: proc(test: ^testing.T) {
 	testing.expect_value(test, points[1].rpm, 3000)
 	testing.expect_value(test, points[0].full_load.rate, 44100)
 	testing.expect_value(test, len(points[0].no_load.samples), 128)
-	// a first mark of 0 sits one before the recording: it starts at the recording's start
-	testing.expect_value(test, points[0].no_load.marks[0], 0)
-	testing.expect_value(test, points[0].no_load.marks[1], 4)
+	testing.expect_value(test, points[0].no_load.marks[1], 5)
 }
 
 @(test)
