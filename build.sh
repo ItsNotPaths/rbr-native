@@ -1,6 +1,6 @@
 #!/bin/sh
 # Builds the vendored libraries and gravlparty's world, then rbr-import, rbr-levelgen and the demo into build/. Run
-# download-deps.sh and copy-gravlparty.sh first.
+# download-deps.sh first (copy-gravlparty.sh for a gravlparty not yet pushed).
 set -eu
 cd "$(dirname "$0")"
 vendor/forms/libforms/build.sh

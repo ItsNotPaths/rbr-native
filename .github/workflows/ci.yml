@@ -1,0 +1,15 @@
+# Builds and runs the tests on Linux. The tests that read the game skip: CI has no copy of it.
+name: ci
+on: [push, pull_request]
+
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: jdx/mise-action@v2
+      - name: raylib's system libraries
+        run: sudo apt-get update && sudo apt-get install -y libgl1-mesa-dev libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev
+      - run: ./download-deps.sh
+      - run: ./build.sh
+      - run: odin test tests -vet -strict-style -out:build/tests.bin

@@ -23,8 +23,8 @@ gravlparty (`sim/rbr/`), which is vendored and never edited here. The line betwe
 Tools from `mise.toml` (Odin, Zig, cmake, ninja), plus git and a C compiler.
 
 ```
-./download-deps.sh     # vendor/: forms, and Unicorn 2.1.4 trimmed to x86
-./copy-gravlparty.sh   # vendor/gravlparty: its world and RBR's step, from ../gravlparty at its last commit
+./download-deps.sh     # vendor/: forms, Unicorn 2.1.4 trimmed to x86, and gravlparty's world and RBR's step at their pins
+./copy-gravlparty.sh   # or vendor/gravlparty from ../gravlparty at its last commit, between pushes
 ./build.sh             # the vendored libraries, then build/rbr-import, build/rbr-levelgen and build/demo
 odin test tests -vet -strict-style -out:build/tests.bin   # some tests read the game from game/
 build/rbr-import <game> <out>
