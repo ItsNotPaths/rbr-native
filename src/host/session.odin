@@ -118,6 +118,19 @@ end_session :: proc(session: ^Session) {
 	sim.end_sim(session.world)
 }
 
+// The tyres the game fits for a road when the player changes nothing, in dry weather (the weather is not read yet).
+DEFAULT_TYRES := [dataset.Road_Surface]sim.Tyre_Type {
+	.Gravel = .Gravel_Dry,
+	.Tarmac = .Tarmac_Dry,
+	.Snow   = .Snow,
+}
+
+// The glb whose scene says what a stage is: its collision.glb, or the level itself.
+stage_glb :: proc(assets, stage: string) -> string {
+	if is_gltf_level(stage) do return stage
+	return fmt.tprintf("%s/stages/%s/collision.glb", assets, stage)
+}
+
 on_stage :: proc(setup: Session_Setup) -> bool {
 	_, staged := setup.stage.?
 	return staged

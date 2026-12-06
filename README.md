@@ -39,8 +39,8 @@ Tools from `mise.toml` (Odin, Zig, cmake, ninja), plus git and a C compiler.
 odin test tests -vet -strict-style -out:build/tests.bin   # some tests read the game from game/
 build/drive-hash       # a scripted drive of gravlparty's made-up cars, its hash a second; CI compares Linux and Windows
 build/rbr-import <game> <out>
-build/rbr [car] [surface] [stage, or a level .glb]            # imports into the data folder first if it must
-build/rbr --assets <out> [car] [surface] [stage, or a level .glb]
+build/rbr [car] [stage, a level .glb, or gravel|tarmac|snow]  # imports into the data folder first if it must
+build/rbr --assets <out> [car] [stage, a level .glb, or gravel|tarmac|snow]
 build/rbr --import <RBR folder>                                # imports into the data folder, no window
 build/rbr --replay <drive file>
 build/rbr --version|--license|--readme

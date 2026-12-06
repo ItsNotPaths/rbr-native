@@ -1,6 +1,6 @@
-// The game: imports the player's RBR folder into the data folder on first run, then a debug menu picks a car, a stage
-// or the flat area, and the tyres to drive on; named ones drive at once.
-// usage: rbr [car] [surface] [stage], rbr --assets <folder> [car] [surface] [stage], rbr --replay <drive file>, or
+// The game: imports the player's RBR folder into the data folder on first run, then a debug menu picks a car and a
+// stage, or the flat area and its road; named ones drive at once. A stage's road sets the car up and picks its tyres.
+// usage: rbr [car] [stage, a level .glb, or a road for the flat area], rbr --assets <folder> [car] [place], rbr --replay <drive file>, or
 // rbr --version|--license|--readme
 package front_end
 
@@ -15,6 +15,7 @@ import "core:strings"
 import "core:time"
 import sdl "vendor:sdl3"
 import camera "../camera"
+import "../dataset"
 import dataset_loader "../dataset_loader"
 import host "../host"
 import importer "../importer"
@@ -25,7 +26,7 @@ WORLD_NEAR :: 0.3 // m, under a cockpit
 WORLD_FAR :: 8000 // m, the far landscape lies kilometres out
 COCKPIT_FAR :: 10 // m
 
-USAGE :: "usage: rbr [car] [surface] [stage, or a level .glb], rbr --assets <folder> [car] [surface] [stage], rbr --replay <drive file>, rbr --import <RBR folder>, or rbr --version|--license|--readme"
+USAGE :: "usage: rbr [car] [stage, a level .glb, or gravel|tarmac|snow for the flat area], rbr --assets <folder> [car] [place], rbr --replay <drive file>, rbr --import <RBR folder>, or rbr --version|--license|--readme"
 
 VERSION :: #config(RBR_VERSION, "dev") // build.sh --version stamps it
 LICENSE_TEXT :: #load("../../LICENSE", string)
@@ -70,36 +71,40 @@ main :: proc() {
 		if len(arguments) < 2 do exit_with(USAGE)
 		assets, choices, installed = arguments[1], arguments[2:], false
 	}
-	setup, surface := setup_or_exit(assets, choices)
+	if len(choices) > 2 do exit_with(USAGE)
 	gpu := open_window()
 	defer close_gpu(&gpu)
 	input: Input
 	if installed && !install_screen(&gpu, &input, data_folder) do return
-	menu := open_menu(setup, surface)
-	if len(choices) > 0 && !drive_from_menu(&gpu, &input, &menu, setup, surface, data_folder) do return
+	setup := setup_or_exit(assets, choices) // a stage's road is in the assets the install screen made
+	menu := open_menu(setup)
+	if len(choices) > 0 && !drive_from_menu(&gpu, &input, &menu, setup, data_folder) do return
 	for menu_screen(&gpu, &input, &menu) {
-		setup, surface = menu_pick(&menu)
-		if !drive_from_menu(&gpu, &input, &menu, setup, surface, data_folder) do return
+		if !drive_from_menu(&gpu, &input, &menu, menu_pick(&menu), data_folder) do return
 	}
 }
 
 // A drive, then the menu says why it would not start, if it did not; false once the window closes.
-drive_from_menu :: proc(gpu: ^Gpu, input: ^Input, menu: ^Menu, setup: host.Session_Setup, surface: string, data_folder: string) -> bool {
-	window_open, problem := drive(gpu, input, setup, surface, data_folder)
+drive_from_menu :: proc(gpu: ^Gpu, input: ^Input, menu: ^Menu, setup: host.Session_Setup, data_folder: string) -> bool {
+	window_open, problem := drive(gpu, input, setup, data_folder)
 	if problem != "" do log.error(problem)
 	strings.builder_reset(&menu.notice)
 	strings.write_string(&menu.notice, problem)
 	return window_open
 }
 
-// The car, its surface and the stage from the arguments after the assets: c_xsara on gravel on the flat area unless named.
-setup_or_exit :: proc(assets: string, arguments: []string) -> (setup: host.Session_Setup, surface: string) {
-	if len(arguments) > 3 do exit_with(USAGE)
-	surface = len(arguments) > 1 ? arguments[1] : "gravel"
-	tyre, known := surface_tyre(surface)
-	if !known do exit_with(fmt.tprintf("no surface %s: gravel, tarmac or snow", surface))
-	setup = host.Session_Setup{assets, len(arguments) > 0 ? arguments[0] : "c_xsara", tyre, nil}
-	if len(arguments) > 2 do setup.stage = arguments[2]
+// The car and its place from the arguments after the assets: c_xsara on the flat area's gravel unless named. A stage
+// takes the tyres the game fits for its road; a road names the flat area's.
+setup_or_exit :: proc(assets: string, arguments: []string) -> (setup: host.Session_Setup) {
+	setup = {assets = assets, car = len(arguments) > 0 ? arguments[0] : "c_xsara", tyre = host.DEFAULT_TYRES[.Gravel]}
+	if len(arguments) < 2 do return
+	if road, is_road := dataset.road_surface_named(arguments[1]); is_road {
+		setup.tyre = host.DEFAULT_TYRES[road]
+		return
+	}
+	header, error := dataset_loader.load_level_header(host.stage_glb(assets, arguments[1]))
+	if error.problem != "" do exit_with(error.problem)
+	setup.tyre, setup.stage = host.DEFAULT_TYRES[header.surface], arguments[1]
 	return
 }
 
@@ -128,7 +133,7 @@ exit_with :: proc(problem: string) -> ! {
 
 // Until Escape or the window closes: the session's car under the player's controls, drawn. Everything it loads is
 // in its own memory and released when it ends; the problem, in the scratch memory, when it would not start.
-drive :: proc(gpu: ^Gpu, input: ^Input, setup: host.Session_Setup, surface: string, data_folder: string) -> (window_open: bool, problem: string) {
+drive :: proc(gpu: ^Gpu, input: ^Input, setup: host.Session_Setup, data_folder: string) -> (window_open: bool, problem: string) {
 	arena: virtual.Arena
 	if virtual.arena_init_growing(&arena) != nil do return true, "no memory for a drive"
 	defer virtual.arena_destroy(&arena)
@@ -157,7 +162,7 @@ drive :: proc(gpu: ^Gpu, input: ^Input, setup: host.Session_Setup, surface: stri
 	} else if on_stage {
 		models = load_stage_models(fmt.tprintf("%s/stages/%s", setup.assets, stage), gpu)
 	}
-	car_model, has_car_model := load_car_model(fmt.tprintf("%s/cars/%s/model.glb", setup.assets, setup.car), surface, gpu)
+	car_model, has_car_model := load_car_model(fmt.tprintf("%s/cars/%s/model.glb", setup.assets, setup.car), host.SURFACE_FILES[setup.tyre], gpu)
 	people: [Seat]Maybe(Person_Model)
 	for file, seat in PERSON_FILES {
 		if person, loaded := load_person_model(fmt.tprintf("%s/people/%s.glb", setup.assets, file), gpu); loaded do people[seat] = person
@@ -306,19 +311,6 @@ restart_or_exit :: proc(session: ^host.Session) {
 		log.error(problem)
 		os.exit(1)
 	}
-}
-
-// The tyre the game puts on for a car file's surface.
-surface_tyre :: proc(surface: string) -> (tyre: sim.Tyre_Type, known: bool) {
-	switch surface {
-	case "gravel":
-		return .Gravel_Dry, true
-	case "tarmac":
-		return .Tarmac_Dry, true
-	case "snow":
-		return .Snow, true
-	}
-	return
 }
 
 // The ground's triangles coloured by surface kind, blended as the wheels blend them, and shaded by slope.
