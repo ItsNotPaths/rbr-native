@@ -28,8 +28,8 @@ main :: proc() {
 	has_stage := os.exists(fmt.tprintf("%s/stages/%s", assets, stage))
 	for tyre in sim.Tyre_Type {
 		surface := strings.to_lower(fmt.tprint(tyre))
-		for car in cars do append(&setups, Run_Setup{fmt.aprintf("%s-%s-flat", car, surface), car, tyre, nil})
-		if has_stage do append(&setups, Run_Setup{fmt.aprintf("%s-%s-%s", STAGE_CAR, surface, stage), STAGE_CAR, tyre, stage})
+		for car in cars do append(&setups, Run_Setup{fmt.aprintf("%s-%s-flat", car, surface), {assets, car, tyre, nil}})
+		if has_stage do append(&setups, Run_Setup{fmt.aprintf("%s-%s-%s", STAGE_CAR, surface, stage), {assets, STAGE_CAR, tyre, stage}})
 	}
 	if !has_stage {
 		fmt.eprintfln("no stage %s under the assets: no stage run", stage)
@@ -38,7 +38,7 @@ main :: proc() {
 	failed := false
 	for setup in setups {
 		defer free_all(context.temp_allocator)
-		samples, problem := run_drive(assets, setup)
+		samples, problem := run_drive(setup.session)
 		if problem == "" && comparing {
 			recorded: []Sample
 			recorded, problem = read_record(setup.name)

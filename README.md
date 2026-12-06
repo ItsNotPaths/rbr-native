@@ -15,7 +15,8 @@ gravlparty (`sim/rbr/`), which is vendored and never edited here. The line betwe
 - `loader/`: those files into step values (libforms); a level as one standard glb too.
 - `levelgen/`: `rbr-levelgen <out.glb>`, a test ground as one standard glb level.
 - `scene/`: the frame scene types of `docs/scene.md`, the standard for assets, levels and drawing.
-- `demo/`: the raylib demo.
+- `host/`: the session, the fixed tick loop and the rules that answer the step; no window.
+- `demo/`: the raylib demo, on host/.
 
 ## Build
 

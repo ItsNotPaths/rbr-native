@@ -2,6 +2,7 @@ package demo
 
 import "core:math/linalg"
 import rl "vendor:raylib"
+import host "../host"
 import sim "../vendor/gravlparty/sim/rbr"
 import "../vendor/gravlparty/sim/rbr/gravlparty"
 
@@ -61,7 +62,7 @@ awake_props :: proc(world: ^sim.Sim) -> []bool {
 // The triggers near the car: spectator areas red, the rest sky blue.
 draw_triggers :: proc(level: sim.Level, near: [3]f32) {
 	for trigger in level.triggers {
-		colour := trigger.name == SPECTATORS ? rl.RED : rl.SKYBLUE
+		colour := trigger.name == host.SPECTATORS ? rl.RED : rl.SKYBLUE
 		switch shape in trigger.shape {
 		case sim.Oriented_Box:
 			if linalg.distance(shape.centre, near) > PROP_DRAW_DISTANCE do continue

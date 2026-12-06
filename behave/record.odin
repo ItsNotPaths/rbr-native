@@ -5,6 +5,7 @@ import "core:fmt"
 import "core:math"
 import "core:mem"
 import "core:os"
+import host "../host"
 import sim "../vendor/gravlparty/sim/rbr"
 
 FOLDER :: "build/behave"
@@ -44,22 +45,22 @@ finite :: proc(value: f32) -> bool {
 }
 
 // Steps the scripted drive from rest, once the car may drive; the samples up to the first step that breaks, and why.
-run_drive :: proc(assets: string, setup: Run_Setup) -> (samples: []Sample, problem: string) {
-	world, world_problem := make_world(assets, setup)
-	if world_problem != "" do return nil, world_problem
-	defer sim.end_world(world.world)
+// The rules do not answer the step's events: a drive is the step's alone.
+run_drive :: proc(setup: host.Session_Setup) -> (samples: []Sample, problem: string) {
+	session, session_problem := host.start_session(setup)
+	if session_problem != "" do return nil, session_problem
+	defer host.end_session(session)
+	world := session.world
 	// a car starts parked, its inputs held, until the hold ends
 	for {
 		if _, driving := world.car_state.recovery.phase.(sim.Driving); driving do break
-		events: sim.Events
-		sim.step_once(world, {}, &events)
+		sim.step(world, {})
 	}
 	recorded := make([dynamic]Sample, 0, STEPS)
 	previous: sim.Gear
 	for step in 0 ..< STEPS {
 		controls := script_controls(step, world.car.drivetrain.forward_gears, &previous)
-		events: sim.Events
-		sim.step_once(world, controls, &events)
+		sim.step(world, {controls = controls})
 		sample := take_sample(world.car_state)
 		if !is_finite(sample) do return recorded[:], fmt.tprintf("step %d went non-finite", step)
 		append(&recorded, sample)

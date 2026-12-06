@@ -7,22 +7,11 @@ import "core:math"
 import "core:math/linalg"
 import "core:math/rand"
 import "core:os"
-import "core:strings"
 import "core:time"
 import rl "vendor:raylib"
 import rlgl "vendor:raylib/rlgl"
-import loader "../loader"
+import host "../host"
 import sim "../vendor/gravlparty/sim/rbr"
-
-FLAT_GRAVEL := [?]sim.Ground_Triangle {
-	{corners = {{-500, -500, 0}, {500, -500, 0}, {500, 500, 0}}},
-	{corners = {{-500, -500, 0}, {500, 500, 0}, {-500, 500, 0}}},
-}
-// the area without a stage
-FLAT_SURFACE_MAPS := [1]sim.Surface_Map{}
-FLAT_MATERIALS := [?]sim.Material {
-	{kind = .Gravel, static_friction = 1, kinetic_friction = 0.8, soil_static_friction = 1, soil_kinetic_friction = 0.8, response = sim.Bounce{}},
-}
 
 // The chase camera, on a circle round the car where the right stick points: down is behind, up in front, right on
 // the car's right; let go, it is behind again.
@@ -42,14 +31,18 @@ main :: proc() {
 		fmt.eprintln("usage: demo <assets folder> [car] [surface] [stage, or a level .glb], or demo --replay <drive file>")
 		os.exit(2)
 	}
-	setup := Drive_Setup{os.args[1], len(os.args) > 2 ? os.args[2] : "c_xsara", len(os.args) > 3 ? os.args[3] : "gravel", nil}
+	surface := len(os.args) > 3 ? os.args[3] : "gravel"
+	tyre, known := surface_tyre(surface)
+	if !known {
+		fmt.eprintfln("no surface %s: gravel, tarmac or snow", surface)
+		os.exit(2)
+	}
+	setup := host.Session_Setup{os.args[1], len(os.args) > 2 ? os.args[2] : "c_xsara", tyre, nil}
 	if len(os.args) > 4 do setup.stage = os.args[4]
-	car_name, surface := setup.car, setup.surface
-	world := make_world(setup)
+	session := start_or_exit(setup)
+	world := session.world
 	car := world.car
-	on_stage := setup.stage != nil
-	world.car_state = start_state(car, world.level, on_stage)
-	start_world_contacts(world)
+	on_stage := host.on_stage(setup)
 	recorder := start_recording(setup)
 
 	rl.SetConfigFlags({.MSAA_4X_HINT, .WINDOW_RESIZABLE})
@@ -63,13 +56,13 @@ main :: proc() {
 	ground_material := rl.LoadMaterialDefault()
 	drawing := make_drawing()
 	models: Stage_Models
-	gltf_level := on_stage && is_gltf_level(os.args[4])
+	gltf_level := on_stage && host.is_gltf_level(os.args[4])
 	if gltf_level {
 		models = load_level_models(os.args[4], drawing)
 	} else if on_stage {
 		models = load_stage_models(fmt.tprintf("%s/stages/%s", os.args[1], os.args[4]), drawing)
 	}
-	car_model, has_car_model := load_car_model(fmt.tprintf("%s/cars/%s/model.glb", os.args[1], car_name), surface, drawing)
+	car_model, has_car_model := load_car_model(fmt.tprintf("%s/cars/%s/model.glb", setup.assets, setup.car), surface, drawing)
 	show_collision := !on_stage
 	brake_walls := brake_wall_mesh(world.level) if on_stage else {}
 	show_brake_walls := on_stage
@@ -87,11 +80,11 @@ main :: proc() {
 		steering = controls.steering
 		_, crashing := crash.?
 		if crashing do controls = {} // the runs' start is not in the drive: they stay out of it
-		step_start, time_before := time.tick_now(), world.time
+		step_start, time_before := time.tick_now(), host.session_time(session)
 		if !crashing do record_input(&recorder, frame_time, controls)
-		answer_events(world, sim.step(world, controls, frame_time))
-		watch_for_void(&recorder, world)
-		timing := Frame_Timing{frame_time = frame_time, sim_time = f32(world.time - time_before), step_cost = seconds_since(step_start)}
+		host.run_frame(session, controls, frame_time)
+		watch_for_void(&recorder, session)
+		timing := Frame_Timing{frame_time = frame_time, sim_time = f32(host.session_time(session) - time_before), step_cost = seconds_since(step_start)}
 		state := &world.car_state
 		if rl.IsKeyPressed(.C) do show_collision = !show_collision
 		if rl.IsKeyPressed(.T) do diagnostics.shown = !diagnostics.shown
@@ -104,7 +97,7 @@ main :: proc() {
 			record_reset(&recorder)
 		}
 		if rl.IsKeyPressed(.R) {
-			state^ = start_state(car, world.level, on_stage)
+			restart_or_exit(session)
 			steering = 0
 			record_reset(&recorder)
 		}
@@ -158,23 +151,6 @@ main :: proc() {
 	}
 }
 
-SPECTATORS :: "spectators"
-
-// The demo's rule: into a wall or a practice stage's penetration bound, or into a spectator area, respawns.
-answer_events :: proc(world: ^sim.Sim, events: sim.Events) {
-	for index in 0 ..< events.count {
-		respawns := false
-		switch event in events.list[index] {
-		case sim.Bounds_Entered:
-			name := world.level.bounds[event.quad].name
-			respawns = name == "wall" || name == "penetration"
-		case sim.Trigger_Entered:
-			respawns = world.level.triggers[event.trigger].name == SPECTATORS
-		}
-		if respawns do sim.request_respawn(&world.car_state.recovery)
-	}
-}
-
 // rad round the car from behind it, where the right stick points; 0 at rest
 orbit_yaw :: proc(pad: Maybe(i32)) -> f32 {
 	slot, chosen := pad.?
@@ -212,70 +188,34 @@ draw_columns :: proc(texts: []cstring, widths: []i32, x, y, size: i32) {
 	}
 }
 
-// The car and level in gravlparty's world; exits when the world refuses them.
-start_world_contacts :: proc(world: ^sim.Sim) {
-	link, started := sim.start_world(world.car, world.level, world.car_state.body)
-	if !started {
-		fmt.eprintln("world: the car or the level was refused")
+// The session, or exits with why it would not start.
+start_or_exit :: proc(setup: host.Session_Setup) -> ^host.Session {
+	session, problem := host.start_session(setup)
+	if problem != "" {
+		fmt.eprintln(problem)
 		os.exit(1)
 	}
-	world.world = link
+	return session
 }
 
-// A stage given as a path to one standard glb level, not a name under the assets' stages.
-is_gltf_level :: proc(stage: string) -> bool {
-	return strings.has_suffix(stage, ".glb")
-}
-
-// The sim with the setup's car, tyres and level; exits on a file that will not load. The car stays in the world:
-// handing a sim.Car back as one of several results hangs this compiler's code generation.
-make_world :: proc(setup: Drive_Setup) -> (world: ^sim.Sim) {
-	car, car_error := loader.load_car(fmt.tprintf("%s/cars/%s/%s.forms", setup.assets, setup.car, setup.surface))
-	tyres, tyre_error := loader.load_tyres(fmt.tprintf("%s/tyres.forms", setup.assets))
-	if car_error.problem != "" || tyre_error.problem != "" {
-		fmt.eprintln(car_error.problem, tyre_error.problem)
+restart_or_exit :: proc(session: ^host.Session) {
+	if problem := host.restart_session(session); problem != "" {
+		fmt.eprintln(problem)
 		os.exit(1)
 	}
-	tyre_type := sim.Tyre_Type.Gravel_Dry
-	if setup.surface == "tarmac" do tyre_type = .Tarmac_Dry
-	if setup.surface == "snow" do tyre_type = .Snow
+}
 
-	world = new(sim.Sim)
-	world.car = car
-	world.tyre = tyres[tyre_type]
-	world.assists = {.Clutch_Help}
-	world.level = {
-		ground       = FLAT_GRAVEL[:],
-		ground_grid  = sim.build_ground_grid(FLAT_GRAVEL[:]),
-		surface_maps = FLAT_SURFACE_MAPS[:],
-		materials    = FLAT_MATERIALS[:],
-	}
-	if stage, on_stage := setup.stage.?; on_stage {
-		materials, bodies := fmt.tprintf("%s/materials.forms", setup.assets), fmt.tprintf("%s/prop_bodies.forms", setup.assets)
-		level: sim.Level
-		level_error: loader.Load_Error
-		if is_gltf_level(stage) {
-			level, level_error = loader.load_gltf_level(stage, materials, bodies, .Dry)
-		} else {
-			level, level_error = loader.load_level(fmt.tprintf("%s/stages/%s", setup.assets, stage), materials, bodies, .Dry, .New)
-		}
-		if level_error.problem != "" {
-			fmt.eprintln(level_error.problem)
-			os.exit(1)
-		}
-		world.level = level
+// The tyre the demo puts on for a car file's surface.
+surface_tyre :: proc(surface: string) -> (tyre: sim.Tyre_Type, known: bool) {
+	switch surface {
+	case "gravel":
+		return .Gravel_Dry, true
+	case "tarmac":
+		return .Tarmac_Dry, true
+	case "snow":
+		return .Snow, true
 	}
 	return
-}
-
-// At rest on the start line facing down the road, or in the middle of the flat area.
-start_state :: proc(car: sim.Car, level: sim.Level, on_stage: bool) -> sim.Car_State {
-	if !on_stage do return sim.rest_car(car, .Full, {0, 0, 0.6}, 1)
-	progress := sim.progress_at_distance(level.route_spline, level.lines.start)
-	position, orientation := sim.place_car(level.route_spline, progress, nil, false)
-	state := sim.rest_car(car, .Full, position, orientation)
-	state.progress = progress
-	return state
 }
 
 // The ground's triangles coloured by surface kind, blended as the wheels blend them, and shaded by slope.

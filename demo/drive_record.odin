@@ -5,20 +5,17 @@ import "core:fmt"
 import "core:math"
 import "core:math/linalg"
 import "core:os"
+import "core:reflect"
 import "core:strings"
 import "core:time"
+import host "../host"
 import sim "../vendor/gravlparty/sim/rbr"
 
 // A drive as the demo ran it: what it started from, then each frame's time and controls, so a replay steps the
 // same sim through the same steps. Binary after the header; good for the build that wrote it only.
-DRIVE_SIGN :: "rbr-drive 1"
+DRIVE_SIGN :: "rbr-drive 2"
 DRIVE_FOLDER :: "build/drives"
 VOID_DEPTH :: 1.0 // m the body's centre may sit under the ground before the demo says so
-
-Drive_Setup :: struct {
-	assets, car, surface: string,
-	stage:                Maybe(string), // none: the flat area
-}
 
 Drive_Record :: enum u8 {
 	Frame, // then the frame time and the controls
@@ -31,7 +28,7 @@ Drive_Recorder :: struct {
 	warned: bool, // the void warning, once a drive
 }
 
-start_recording :: proc(setup: Drive_Setup) -> (recorder: Drive_Recorder) {
+start_recording :: proc(setup: host.Session_Setup) -> (recorder: Drive_Recorder) {
 	error := os.make_directory_all(DRIVE_FOLDER)
 	if error != nil && error != os.General_Error.Exist do return
 	recorder.path = fmt.aprintf("%s/%d.drive", DRIVE_FOLDER, time.to_unix_seconds(time.now()))
@@ -42,7 +39,7 @@ start_recording :: proc(setup: Drive_Setup) -> (recorder: Drive_Recorder) {
 	}
 	recorder.file = file
 	stage, on_stage := setup.stage.?
-	os.write_string(file, fmt.tprintf("%s\n%s\n%s\n%s\n%s\n", DRIVE_SIGN, setup.assets, setup.car, setup.surface, on_stage ? stage : "-"))
+	os.write_string(file, fmt.tprintf("%s\n%s\n%s\n%v\n%s\n", DRIVE_SIGN, setup.assets, setup.car, setup.tyre, on_stage ? stage : "-"))
 	fmt.printfln("drive: recording to %s", recorder.path)
 	return
 }
@@ -64,12 +61,13 @@ record_reset :: proc(recorder: ^Drive_Recorder) {
 }
 
 // Says once a drive when the body's centre has gone into the void under the ground.
-watch_for_void :: proc(recorder: ^Drive_Recorder, world: ^sim.Sim) {
+watch_for_void :: proc(recorder: ^Drive_Recorder, session: ^host.Session) {
 	if recorder.warned do return
+	world := session.world
 	position := world.car_state.body.position
 	below := ground_height(world.level, position)
 	if height, found := below.?; (found && position.z < height - VOID_DEPTH) || math.is_nan(position.z) {
-		fmt.printfln("drive: the body went under the ground at %.3f s on the sim clock (%s)", world.time, recorder.path)
+		fmt.printfln("drive: the body went under the ground at %.3f s on the sim clock (%s)", host.session_time(session), recorder.path)
 		recorder.warned = true
 	}
 }
@@ -93,12 +91,14 @@ replay_drive :: proc(path: string) {
 		fmt.eprintfln("%s is not a drive", path)
 		os.exit(1)
 	}
-	setup := Drive_Setup{lines[1], lines[2], lines[3], nil}
+	tyre, known := reflect.enum_from_name(sim.Tyre_Type, lines[3])
+	if !known {
+		fmt.eprintfln("%s: no tyre %s", path, lines[3])
+		os.exit(1)
+	}
+	setup := host.Session_Setup{lines[1], lines[2], tyre, nil}
 	if lines[4] != "-" do setup.stage = lines[4]
-	world := make_world(setup)
-	on_stage := setup.stage != nil
-	world.car_state = start_state(world.car, world.level, on_stage)
-	start_world_contacts(world)
+	session := start_or_exit(setup)
 	fmt.println("step time x y z vx vy vz speed up_z hull_gap")
 	records := transmute([]u8)lines[5]
 	frame_bytes := 4 + size_of(sim.Controls)
@@ -107,7 +107,7 @@ replay_drive :: proc(path: string) {
 		kind := records[at]
 		at += 1
 		if kind == u8(Drive_Record.Reset) {
-			world.car_state = start_state(world.car, world.level, on_stage)
+			restart_or_exit(session)
 			fmt.println("reset")
 			continue
 		}
@@ -119,21 +119,21 @@ replay_drive :: proc(path: string) {
 		controls: sim.Controls
 		copy(([^]u8)(&controls)[:size_of(sim.Controls)], records[at + 4:][:size_of(sim.Controls)])
 		at += frame_bytes
-		// as sim.step does it, with a line after each step
-		count := sim.steps_for_frame(&world.tick, f64(frame_time))
+		// as host.run_frame does it, with a line after each step
+		host.latch_shift(session, controls)
+		count := host.steps_for_frame(&session.carry, f64(frame_time))
 		for _ in 0 ..< count {
-			events: sim.Events
-			sim.step_once(world, controls, &events)
+			events := host.step_session(session, controls)
 			step += 1
-			print_step(world, step)
+			print_step(session, step)
 			for event in events.list[:events.count] do fmt.println(event)
-			answer_events(world, events)
 		}
 	}
 }
 
 @(private = "file")
-print_step :: proc(world: ^sim.Sim, step: int) {
+print_step :: proc(session: ^host.Session, step: int) {
+	world := session.world
 	state := world.car_state
 	body := state.body
 	up := linalg.quaternion_mul_vector3(body.orientation, [3]f32{0, 0, 1})
@@ -143,5 +143,5 @@ print_step :: proc(world: ^sim.Sim, step: int) {
 		placed := body.position + linalg.quaternion_mul_vector3(body.orientation, point)
 		if height, found := ground_height(world.level, placed).?; found do gap = min(gap, placed.z - height)
 	}
-	fmt.printfln("%d %.3f %.3f %.3f %.3f %.2f %.2f %.2f %.2f %.2f %.3f", step, world.time, body.position.x, body.position.y, body.position.z, body.velocity.x, body.velocity.y, body.velocity.z, linalg.length(body.velocity), up.z, gap)
+	fmt.printfln("%d %.3f %.3f %.3f %.3f %.2f %.2f %.2f %.2f %.2f %.3f", step, host.session_time(session), body.position.x, body.position.y, body.position.z, body.velocity.x, body.velocity.y, body.velocity.z, linalg.length(body.velocity), up.z, gap)
 }
