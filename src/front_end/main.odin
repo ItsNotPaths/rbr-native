@@ -59,7 +59,7 @@ main :: proc() {
 	context.assertion_failure_proc = log_assertion_failure
 	if len(arguments) > 0 && arguments[0] == "--import" {
 		if len(arguments) != 2 do exit_with(USAGE)
-		given, error := os.get_absolute_path(arguments[1], context.temp_allocator)
+		given, error := os.get_absolute_path(arguments[1], context.allocator) // the import frees the temp allocator after each export
 		if error != nil || !os.exists(given) do exit_with(fmt.tprintf("no file or folder %s", arguments[1]))
 		import_or_exit(install.game_folder_of(given), data_folder)
 		return
