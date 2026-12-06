@@ -57,6 +57,13 @@ Read_Gltf :: struct {
 			output:        int,
 			interpolation: Maybe(string), // LINEAR when none
 		},
+		extras:   struct {
+			rbr: struct {
+				straight_time: Maybe(f32), // a driver's clip: s of the hands on the straight wheel
+				steering_lock: Maybe(f32), // rad the clip's wheel turns at each lock
+				loop_time:     Maybe(f32), // a clip played over and over, s
+			},
+		},
 	},
 	extensions:  struct {
 		shapes: Maybe(struct {

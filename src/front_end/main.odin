@@ -219,7 +219,7 @@ drive :: proc(setup: host.Session_Setup, surface: string, data_folder: string) {
 		if show_collision || !has_car_model {
 			draw_car(car, local.tyre, state^)
 		} else if !cockpit {
-			draw_car_with_people(&car_model, &people, &drawing, false)
+			draw_car_with_people(&car_model, &people, &drawing, false, {state.steering.turn, car.steering.lock}, host.session_time(session))
 		}
 		if show_brake_walls do draw_brake_walls(brake_walls, ground_material)
 		rl.EndMode3D()
@@ -227,7 +227,7 @@ drive :: proc(setup: host.Session_Setup, surface: string, data_folder: string) {
 		if cockpit && clear_depth(drawing) {
 			rlgl.SetClipPlanes(f64(view.near), COCKPIT_FAR)
 			rl.BeginMode3D(screen_camera)
-			draw_car_with_people(&car_model, &people, &drawing, true)
+			draw_car_with_people(&car_model, &people, &drawing, true, {state.steering.turn, car.steering.lock}, host.session_time(session))
 			rl.EndMode3D()
 		}
 		speed := linalg.dot(body.velocity, forward) * 3.6

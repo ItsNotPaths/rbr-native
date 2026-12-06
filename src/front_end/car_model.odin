@@ -98,6 +98,7 @@ Car_Model :: struct {
 	worlds:  []matrix[4, 4]f32, // this frame's, screen frame
 	placed:  []bool, // shown this frame
 	seats:   [Seat]Maybe(int), // the node each person sits at
+	steering_wheel: Maybe(int), // the cockpit's, which the driver's hands hold
 }
 
 Seat :: enum {
@@ -192,6 +193,7 @@ find_steering_wheels :: proc(model: ^Car_Model, parsed: gltf.Read_Gltf) {
 		sense: f32 = linalg.dot(bind[2].xyz, [3]f32{0, 0, 1}) > 0 ? 1 : -1
 		if linalg.determinant(bind) < 0 do sense = -sense
 		model.nodes[index].drive = Steering_Wheel_Drive{sense}
+		if node.name == STEERING_WHEEL_NODES[0] do model.steering_wheel = index
 	}
 }
 
