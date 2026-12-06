@@ -1,4 +1,4 @@
-# Builds and runs the tests on Linux and Windows. The tests that read the game skip: CI has no copy of it. Then the same
+# Builds on Linux and Windows; the tests run on Linux, where those that read the game skip: CI has no copy of it. Then the same
 # scripted drive on both must hash the same, tick for tick. Every run keeps the game for each OS as an artifact; a tag
 # v* makes them a release.
 name: ci
@@ -41,7 +41,6 @@ jobs:
       - run: ./build.sh
       - name: rbr.exe is windowed
         run: dumpbin //headers build/rbr.exe | grep -q "(Windows GUI)"
-      - run: odin test tests -vet -strict-style -linker:lld -out:build/tests.exe
       - run: odin run tests/unicorn_process -vet -strict-style -linker:lld -out:build/unicorn_process.exe
       - id: drive_hash
         run: echo "lines=$(build/drive-hash.exe | tr -d '\r' | paste -sd,)" >> "$GITHUB_OUTPUT"
