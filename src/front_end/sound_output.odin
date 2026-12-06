@@ -13,7 +13,7 @@ SOUND_AHEAD :: 0.08 // s
 // A drive's sound: the device stream, the car's voices and what the last frame left for the next.
 Car_Sound :: struct {
 	stream:      ^sdl.AudioStream,
-	bank:        sound.Car_Bank,
+	bank:        ^sound.Car_Bank, // the voices point into it
 	voices:      sound.Car_Voices,
 	mixer:       sound.Mixer,
 	ticks:       u64, // the world's at the last frame
@@ -23,7 +23,9 @@ Car_Sound :: struct {
 // The local car's sound on the default device; none when there is no device or the dataset lacks it, and the drive
 // goes on silent.
 open_car_sound :: proc(session: ^host.Session) -> Maybe(Car_Sound) {
-	bank, problem := sound.load_car_bank(session.setup.assets, session.setup.car, session.surface_names)
+	bank := new(sound.Car_Bank)
+	problem: string
+	bank^, problem = sound.load_car_bank(session.setup.assets, session.setup.car, session.surface_names)
 	if problem != "" {
 		log.warnf("no sound: %s", problem)
 		return nil
@@ -41,7 +43,7 @@ open_car_sound :: proc(session: ^host.Session) -> Maybe(Car_Sound) {
 	}
 	sdl.ResumeAudioStreamDevice(stream)
 	result := Car_Sound{stream = stream, bank = bank, mixer = {volumes = sound.DEFAULT_VOLUMES}, ticks = session.world.ticks}
-	result.voices = sound.start_car_voices(&result.bank)
+	result.voices = sound.start_car_voices(bank)
 	return result
 }
 
@@ -62,7 +64,7 @@ feed_car_sound :: proc(car_sound: ^Car_Sound, session: ^host.Session, eye, ahead
 	wanted := int(SOUND_AHEAD * sound.OUTPUT_RATE) - queued
 	if wanted <= 0 do return
 	frames := make([]f32, 2 * wanted, context.temp_allocator)
-	sound.mix_car(&car_sound.voices, &car_sound.bank, &car_sound.mixer, noise, inside, frames, frame_time)
+	sound.mix_car(&car_sound.voices, car_sound.bank, &car_sound.mixer, noise, inside, frames, frame_time)
 	sound.mix_shots(&car_sound.mixer, frames)
 	for &sample in frames do sample = clamp(sample, -1, 1)
 	sdl.PutAudioStreamData(car_sound.stream, raw_data(frames), i32(len(frames) * size_of(f32)))
