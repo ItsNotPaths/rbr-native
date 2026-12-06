@@ -8,9 +8,9 @@ cd "$(dirname "$0")"
 # vendor/<name>  repo  commit  [paths]
 # gravlparty: its world and RBR's step; sim/src whole until the world builds on its own (its ws.md, Workstream S)
 pins='
-forms  https://github.com/cornucopia-desktop/forms  66b622bf3fcb3c7ee09a4338dd1409163139b94b
+forms  https://github.com/cornucopia-desktop/forms  b1983e2ec336d366dd36f187c1a932183317241a
 unicorn  https://github.com/unicorn-engine/unicorn  8028ec436f2d9376525352dd38ed9ed6b9f6be10
-gravlparty  https://github.com/ItsNotPaths/gravlparty  37b968bc0e87f41b95ab1a191e7a2caaad8a5440  sim/build.zig sim/src sim/data sim/rbr sim/libm
+gravlparty  https://github.com/ItsNotPaths/gravlparty  abeba6e237ed6478908bbb50eb7bf82f08d88c9f  sim/build.zig sim/src sim/data sim/rbr sim/libm
 '
 
 # unicorn 2.1.4 keeps only x86: the other targets go, each keeping the one header uc.c includes

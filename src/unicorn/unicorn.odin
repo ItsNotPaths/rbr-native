@@ -1,7 +1,11 @@
 // Binding for the vendored Unicorn 2.1.4, x86 only (download-deps.sh, build.sh). Only what the importer uses.
 package unicorn
 
-foreign import library {"../../vendor/unicorn/build/libunicorn.a", "system:pthread", "system:m"}
+when ODIN_OS == .Windows {
+	foreign import library "../../vendor/unicorn/build/unicorn.lib"
+} else {
+	foreign import library {"../../vendor/unicorn/build/libunicorn.a", "system:pthread", "system:m"}
+}
 
 Engine :: struct {}
 Hook :: distinct uintptr

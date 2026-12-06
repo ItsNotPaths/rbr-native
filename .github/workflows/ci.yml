@@ -1,4 +1,4 @@
-# Builds and runs the tests on Linux. The tests that read the game skip: CI has no copy of it.
+# Builds on Linux and Windows and runs the tests on Linux. The tests that read the game skip: CI has no copy of it.
 name: ci
 on: [push, pull_request]
 
@@ -13,3 +13,15 @@ jobs:
       - run: ./download-deps.sh
       - run: ./build.sh
       - run: odin test tests -vet -strict-style -out:build/tests.bin
+
+  windows:
+    runs-on: windows-2025
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: jdx/mise-action@v2
+      - uses: ilammy/msvc-dev-cmd@v1
+      - run: ./download-deps.sh
+      - run: ./build.sh
