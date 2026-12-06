@@ -232,5 +232,5 @@ Lamp :: enum {
 }
 
 // Bumped whenever rbr-import's output changes shape; an install stamped with another number imports again.
-DATASET_VERSION :: 3
+DATASET_VERSION :: 4
 DATASET_VERSION_FILE :: "dataset_version"

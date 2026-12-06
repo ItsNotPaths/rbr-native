@@ -194,7 +194,6 @@ axis_rotation :: proc(angle: f32, axis: [3]f32) -> matrix[4, 4]f32 {
 }
 
 // Twelve floats in three groups of four: group g holds component g of the x, y and z axis rows and the translation.
-@(private = "file")
 take_file_transform :: proc(cursor: ^Cursor) -> (rows: [4][4]f32) {
 	for component in 0 ..< 3 do for row in 0 ..< 4 do rows[row][component] = take_f32(cursor)
 	rows[3][3] = 1

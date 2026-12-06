@@ -1,29 +1,64 @@
 package importer
 
 import "base:runtime"
+import "core:encoding/ini"
+import "core:encoding/json"
 import "core:fmt"
+import "core:log"
 import "core:math/linalg"
+import "core:strconv"
+import "core:strings"
 import "../gltf"
 
-// The driver and co-driver the game sat in every car, by their SGS/ files.
+// How the game played a person's clip.
+Clip_Use :: enum {
+	Steering, // a pose per steering angle: the straight wheel's at one time, each lock at none and twice it
+	Loop, // from the start over and over
+}
+
+// The driver and co-driver the game sat in every car, by their SGS/ and SGA/ files.
 PEOPLE :: [?]struct {
 	file, name: string,
-}{{"richard", "driver"}, {"robert", "codriver"}}
+	use:        Clip_Use,
+}{{"richard", "driver", .Steering}, {"robert", "codriver", .Loop}}
+
+CLIP_KEYS_PER_SECOND :: 30 // a frame number in the driver's settings is a time at this rate
+RIGID_SLACK :: 0.05 // an axis of a key's turn this far from unit length is not a turn: the file's last driver key
 
 PERSON_SCALE :: 0.001 // m per mm: the people were made in millimetres, the cars in metres
 
-// (hole people-export :tags asset :sev unchecked :needs (glb-writer)) SGS/<file>.sgs to people/<name>.glb: the skeleton's nodes under a root `person` at the file's own pose, the one mesh skinned to the B_ bones with inverse bind matrices from its bind table, metres, glTF's frame; the IK records are left out. Triangles on the few vertices with no bone, which the game drew at the origin, are dropped.
+// (hole people-export :tags asset :sev unchecked :needs (glb-writer)) SGS/<file>.sgs and SGA/<file>.sga to people/<name>.glb: the skeleton's nodes under a root `person` at the file's own pose, the one mesh skinned to the B_ bones with inverse bind matrices from its bind table, the clip as the animation `clip` (its keys from time 0, as translation, rotation and scale; extras.rbr.straight_time for the driver from Misc/LM_Driver.ini, loop_time for the co-driver), metres, glTF's frame; the IK records are left out. Triangles on the few vertices with no bone, which the game drew at the origin, are dropped.
 export_people :: proc(game_directory, output_directory: string) -> Export_Error {
+	archive, archive_error := read_rbz(path_join(game_directory, "misc.rbz"), context.temp_allocator)
+	if archive_error != .None do return car_model_problem("misc.rbz", "rbz", archive_error)
+	straight_time := driver_straight_time(archive) or_return
 	for person in PEOPLE {
 		runtime.DEFAULT_TEMP_ALLOCATOR_TEMP_GUARD()
 		context.allocator = context.temp_allocator
-		export_person(game_directory, person.file, person.name, output_directory) or_return
+		export_person(game_directory, person.file, person.name, person.use, straight_time, output_directory) or_return
 	}
 	return .None
 }
 
+// The clip time of the hands on the straight wheel: the Normal frame of Misc/LM_Driver.ini.
 @(private = "file")
-export_person :: proc(game_directory, file, name, output_directory: string) -> Export_Error {
+driver_straight_time :: proc(archive: []Rbz_Entry) -> (time: f32, error: Export_Error) {
+	for entry in archive {
+		if entry.name != "Misc/LM_Driver.ini" do continue
+		sections, parse_error := ini.load_map_from_string(string(entry.data), context.temp_allocator)
+		if parse_error != nil do break
+		for key, value in sections["Animation Frames"] {
+			if strings.trim_space(key) != "Normal" do continue
+			frame, parsed := strconv.parse_f32(strings.trim_space(value))
+			if parsed do return frame / CLIP_KEYS_PER_SECOND, .None
+		}
+	}
+	log.warn("misc.rbz: Misc/LM_Driver.ini has no [Animation Frames] Normal")
+	return 0, .Bad_Input
+}
+
+@(private = "file")
+export_person :: proc(game_directory, file, name: string, use: Clip_Use, straight_time: f32, output_directory: string) -> Export_Error {
 	stem := path_join(game_directory, "SGS", file)
 	data, read_error := read_file_capped(fmt.tprintf("%s.sgs", stem), CAR_MODEL_MOST_BYTES, context.temp_allocator)
 	if read_error != .None do return car_model_problem(file, "sgs", read_error)
@@ -71,6 +106,19 @@ export_person :: proc(game_directory, file, name, output_directory: string) -> E
 	append(&builder.scene.nodes[root].children, mesh_node)
 	builder.scene.nodes[mesh_node].mesh = add_person_mesh(&builder, &sources, node) or_return
 	builder.scene.nodes[mesh_node].skin = len(builder.scene.skins) - 1
+
+	clip_data, clip_read_error := read_file_capped(path_join(game_directory, "SGA", fmt.tprintf("%s.sga", file)), CAR_MODEL_MOST_BYTES, context.temp_allocator)
+	if clip_read_error != .None do return car_model_problem(file, "sga", clip_read_error)
+	clip, clip_error := read_person_clip(clip_data, context.temp_allocator)
+	if clip_error != .None do return car_model_problem(file, "sga", clip_error)
+	animation := clip_animation(&builder, clip, by_name)
+	switch use {
+	case .Steering:
+		animation.extras = rbr_extras("straight_time", json.Float(straight_time))
+	case .Loop:
+		animation.extras = rbr_extras("loop_time", json.Float(clip.length))
+	}
+	append(&builder.scene.animations, animation)
 	append(&builder.scene.scenes, gltf.Scene{})
 	append(&builder.scene.scenes[0].nodes, root)
 	folder := path_join(output_directory, "people")
@@ -119,6 +167,46 @@ add_person_mesh :: proc(builder: ^Glb_Builder, sources: ^Car_Sources, node: Car_
 	}
 	append(&builder.scene.meshes, result)
 	return len(builder.scene.meshes) - 1, .None
+}
+
+// Each node's keyed track from time 0, its rest pose left to the node; keys that are no rigid turn are dropped.
+@(private = "file")
+clip_animation :: proc(builder: ^Glb_Builder, clip: Person_Clip, by_name: map[string]int) -> gltf.Animation {
+	animation := gltf.Animation{name = "clip"}
+	for track in clip.tracks {
+		node, found := by_name[track.node]
+		if !found || len(track.times) < 2 do continue
+		times := make([dynamic]f32, context.temp_allocator)
+		translations := make([dynamic][3]f32, context.temp_allocator)
+		rotations := make([dynamic][4]f32, context.temp_allocator)
+		scales := make([dynamic][3]f32, context.temp_allocator)
+		for key, index in track.keys {
+			if track.times[index] < 0 || !rigid(key) do continue
+			columns := transmute(matrix[4, 4]f32)gltf_transform(in_metres(key))
+			scale := [3]f32{linalg.length(columns[0].xyz), linalg.length(columns[1].xyz), linalg.length(columns[2].xyz)}
+			turn := linalg.matrix3_from_matrix4(columns)
+			for axis in 0 ..< 3 do turn[axis] /= scale[axis]
+			rotation := linalg.quaternion_from_matrix3(turn)
+			value := [4]f32{rotation.x, rotation.y, rotation.z, rotation.w}
+			if len(rotations) > 0 && linalg.dot(value, rotations[len(rotations) - 1]) < 0 do value = -value // the short way from the last key
+			append(&times, track.times[index])
+			append(&translations, columns[3].xyz)
+			append(&rotations, value)
+			append(&scales, scale)
+		}
+		if len(times) < 2 do continue
+		input := gltf.add_animation_input(&builder.scene, times[:])
+		gltf.add_channel(&builder.scene, &animation, node, "translation", input, gltf.add_accessor(&builder.scene, translations[:], "VEC3"), "LINEAR")
+		gltf.add_channel(&builder.scene, &animation, node, "rotation", input, gltf.add_accessor(&builder.scene, rotations[:], "VEC4"), "LINEAR")
+		gltf.add_channel(&builder.scene, &animation, node, "scale", input, gltf.add_accessor(&builder.scene, scales[:], "VEC3"), "LINEAR")
+	}
+	return animation
+}
+
+@(private = "file")
+rigid :: proc(rows: [4][4]f32) -> bool {
+	for axis in 0 ..< 3 do if abs(linalg.length(rows[axis].xyz) - 1) > RIGID_SLACK do return false
+	return true
 }
 
 // A row vector transform in millimetres, in metres.

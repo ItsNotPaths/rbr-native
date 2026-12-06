@@ -186,6 +186,7 @@ Animation :: struct {
 	name:     string `json:",omitempty"`,
 	channels: [dynamic]Channel,
 	samplers: [dynamic]Sampler,
+	extras:   json.Object `json:",omitempty"`,
 }
 Channel :: struct {
 	sampler: int,
@@ -300,19 +301,29 @@ add_positions :: proc(gltf: ^Gltf, positions: [][3]f32) -> int {
 // One animation of the node's translation: keys at times, values per key (for CUBICSPLINE three per key: in
 // tangent, value, out tangent). glTF requires an input accessor to carry its bounds.
 add_translation_animation :: proc(gltf: ^Gltf, name: string, node: int, times: []f32, values: [][3]f32, interpolation: string) -> int {
+	animation := Animation{name = name}
+	add_channel(gltf, &animation, node, "translation", add_animation_input(gltf, times), add_accessor(gltf, values, "VEC3"), interpolation)
+	append(&gltf.animations, animation)
+	return len(gltf.animations) - 1
+}
+
+// Key times, with the bounds glTF requires of them.
+add_animation_input :: proc(gltf: ^Gltf, times: []f32) -> int {
 	input := add_accessor(gltf, times, "SCALAR")
 	if len(times) > 0 {
 		lowest, highest := make([]f64, 1), make([]f64, 1)
 		lowest[0], highest[0] = f64(slice.min(times)), f64(slice.max(times))
 		gltf.accessors[input].min, gltf.accessors[input].max = lowest, highest
 	}
-	animation := Animation{name = name}
-	append(&animation.samplers, Sampler{input, add_accessor(gltf, values, "VEC3"), interpolation})
-	channel := Channel{sampler = 0}
-	channel.target.node, channel.target.path = node, "translation"
+	return input
+}
+
+// path: translation, rotation, scale or weights.
+add_channel :: proc(gltf: ^Gltf, animation: ^Animation, node: int, path: string, input, output: int, interpolation: string) {
+	append(&animation.samplers, Sampler{input, output, interpolation})
+	channel := Channel{sampler = len(animation.samplers) - 1}
+	channel.target.node, channel.target.path = node, path
 	append(&animation.channels, channel)
-	append(&gltf.animations, animation)
-	return len(gltf.animations) - 1
 }
 
 // A texture over a DDS file, which no viewer can draw without the extension. uri: relative to the glb.

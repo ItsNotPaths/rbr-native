@@ -113,3 +113,89 @@ person_model_refuses_broken_skins :: proc(test: ^testing.T) {
 		testing.expectf(test, error == .Bad_Layout, "cut at %d: %v", length, error)
 	}
 }
+
+// A clip: its range, a head track of two keys up 1 then 2 mm, and a chain track the game never read.
+@(private = "file")
+Clip_File :: struct {
+	data:        [dynamic]u8,
+	range_at:    int, // the range record's header
+	count_at:    int, // the head track's key count
+	second_time: int, // the head track's second key time
+	nested_at:   int, // the head track's nested record header
+}
+
+@(private = "file")
+clip_file :: proc() -> (file: Clip_File) {
+	file.data = make([dynamic]u8, context.temp_allocator)
+	data := &file.data
+	append(data, ..transmute([]u8)string(importer.CAR_MODEL_SIGN))
+	file.range_at = len(data)
+	append_words(data, 12, 20, 0, 1, 8)
+	append_floats(data, 0, 1)
+	track :: proc(data: ^[dynamic]u8, file: ^Clip_File, name: string, keyed: bool) {
+		start := len(data)
+		append_words(data, 12, 6, 21, 1, 0)
+		append(data, ..transmute([]u8)name)
+		append(data, 0)
+		nested := len(data)
+		if keyed {
+			file.nested_at = nested
+			append_words(data, 12, 7, 33, 1, 4 + 2 * 52)
+			file.count_at = len(data)
+			append_words(data, 2)
+			append_floats(data, 0)
+			file.second_time = len(data)
+			append_floats(data, 1.0 / 30)
+			for up in ([2]f32{1, 2}) do append_floats(data, 1, 0, 0, 0, 0, 1, 0, up, 0, 0, 1, 0)
+		} else {
+			append_words(data, 12, 22, 0, 1, 0)
+		}
+		endian.unchecked_put_u32le(data[start + 16:], u32(len(data) - start - 20))
+	}
+	track(data, &file, "B_head::PRS", true)
+	track(data, &file, "IK Chain01::IK_CHAIN", false)
+	return
+}
+
+@(test)
+person_clip_reads_the_tracks :: proc(test: ^testing.T) {
+	defer free_all(context.temp_allocator)
+	file := clip_file()
+	clip, error := importer.read_person_clip(file.data[:], context.temp_allocator)
+	if !testing.expect_value(test, error, importer.Read_Error.None) || !testing.expect_value(test, len(clip.tracks), 1) do return
+	testing.expect_value(test, clip.length, 1)
+	head := clip.tracks[0]
+	testing.expect_value(test, head.node, "B_head")
+	testing.expect(test, len(head.keys) == 2 && head.keys[0][3].y == 1 && head.keys[1][3].y == 2 && head.keys[1][1].y == 1)
+}
+
+@(test)
+person_clip_refuses_broken_files :: proc(test: ^testing.T) {
+	defer free_all(context.temp_allocator)
+	file := clip_file()
+	cases := [?]struct {
+		name:  string,
+		at:    int,
+		value: u32,
+	} {
+		{"no range", file.range_at + 4, 21},
+		{"no keys", file.count_at, 0},
+		{"more keys than the record", file.count_at, 3},
+		{"time going back", file.second_time, transmute(u32)f32(-1)},
+		{"time standing", file.second_time, 0},
+		{"time not a number", file.second_time, 0x7fc0_0000},
+		{"first time not a number", file.second_time - 4, 0x7fc0_0000},
+		{"nested record past its track", file.nested_at + 16, 0x1000},
+		{"header length not 12", file.nested_at, 8},
+	}
+	for item in cases {
+		broken := slice.clone(file.data[:], context.temp_allocator)
+		endian.unchecked_put_u32le(broken[item.at:], item.value)
+		_, error := importer.read_person_clip(broken, context.temp_allocator)
+		testing.expectf(test, error == .Bad_Layout, "%s: %v", item.name, error)
+	}
+	for length in ([?]int{0, 10, file.range_at + 24, file.count_at + 2, len(file.data) - 1}) {
+		_, error := importer.read_person_clip(file.data[:length], context.temp_allocator)
+		testing.expectf(test, error == .Bad_Layout, "cut at %d: %v", length, error)
+	}
+}
