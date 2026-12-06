@@ -33,8 +33,10 @@ Tools from `mise.toml` (Odin, Zig, cmake, ninja), plus git and a C compiler.
 ```
 ./download-deps.sh     # vendor/: forms, Unicorn 2.1.4 trimmed to x86, and gravlparty's world and RBR's step at their pins
 ./copy-gravlparty.sh   # or vendor/gravlparty from ../gravlparty at its last commit, between pushes
-./build.sh             # the vendored libraries, then build/rbr-import, build/rbr-levelgen, build/rbr and build/drive-compare
+./build.sh             # the vendored libraries, then build/rbr-import, build/rbr-levelgen, build/rbr, build/drive-compare
+                       # and build/drive-hash, all for one CPU (x86-64-v2)
 odin test tests -vet -strict-style -out:build/tests.bin   # some tests read the game from game/
+build/drive-hash       # a scripted drive of gravlparty's made-up cars, its hash a second; CI compares Linux and Windows
 build/rbr-import <game> <out>
 build/rbr [car] [surface] [stage, or a level .glb]            # imports into the data folder first if it must
 build/rbr --assets <out> [car] [surface] [stage, or a level .glb]

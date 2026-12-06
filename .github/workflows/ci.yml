@@ -1,10 +1,14 @@
-# Builds and runs the tests on Linux and Windows. The tests that read the game skip: CI has no copy of it.
+# Builds and runs the tests on Linux and Windows. The tests that read the game skip: CI has no copy of it. Then the same
+# scripted drive on both must hash the same, tick for tick. Every run keeps the game for each OS as an artifact; a tag
+# v* makes them a release.
 name: ci
 on: [push, pull_request]
 
 jobs:
   linux:
     runs-on: ubuntu-24.04
+    outputs:
+      drive_hash: ${{ steps.drive_hash.outputs.lines }}
     steps:
       - uses: actions/checkout@v4
       - uses: jdx/mise-action@v2
@@ -13,9 +17,19 @@ jobs:
       - run: ./download-deps.sh
       - run: ./build.sh
       - run: odin test tests -vet -strict-style -out:build/tests.bin
+      - id: drive_hash
+        run: echo "lines=$(build/drive-hash | paste -sd,)" >> "$GITHUB_OUTPUT"
+      - name: the libraries rbr needs and its glibc floor
+        run: ldd build/rbr && objdump -T build/rbr | grep -oE "GLIBC_[0-9.]+" | sort -Vu | tail -1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rbr-linux-x86_64
+          path: build/rbr
 
   windows:
     runs-on: windows-2025
+    outputs:
+      drive_hash: ${{ steps.drive_hash.outputs.lines }}
     defaults:
       run:
         shell: bash
@@ -29,3 +43,47 @@ jobs:
         run: dumpbin //headers build/rbr.exe | grep -q "(Windows GUI)"
       - run: odin test tests -vet -strict-style -linker:lld -out:build/tests.exe
       - run: odin run tests/unicorn_process -vet -strict-style -linker:lld -out:build/unicorn_process.exe
+      - id: drive_hash
+        run: echo "lines=$(build/drive-hash.exe | tr -d '\r' | paste -sd,)" >> "$GITHUB_OUTPUT"
+      - name: rbr.exe and the C runtime it needs beside it
+        run: |
+          mkdir package
+          cp build/rbr.exe package/
+          dumpbin //dependents build/rbr.exe
+          redist=$(cygpath "$VCToolsRedistDir")
+          for dll in $(dumpbin //dependents build/rbr.exe | grep -ioE "(vcruntime|msvcp)[0-9_]*\.dll"); do
+            cp "$redist"/x64/Microsoft.VC*.CRT/"$dll" package/
+          done
+          ls package
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rbr-windows-x86_64
+          path: package/
+
+  same_drive:
+    needs: [linux, windows]
+    runs-on: ubuntu-24.04
+    steps:
+      - name: linux and windows step the same bits
+        env:
+          LINUX: ${{ needs.linux.outputs.drive_hash }}
+          WINDOWS: ${{ needs.windows.outputs.drive_hash }}
+        run: |
+          test -n "$LINUX"
+          diff <(echo "$LINUX" | tr , '\n') <(echo "$WINDOWS" | tr , '\n')
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [linux, windows, same_drive]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+      - run: |
+          chmod +x rbr-linux-x86_64/rbr
+          tar -czf rbr-linux-x86_64.tar.gz -C rbr-linux-x86_64 rbr
+          (cd rbr-windows-x86_64 && zip -r ../rbr-windows-x86_64.zip .)
+          gh release create "$GITHUB_REF_NAME" rbr-linux-x86_64.tar.gz rbr-windows-x86_64.zip --repo "$GITHUB_REPOSITORY" --generate-notes
+        env:
+          GH_TOKEN: ${{ github.token }}
