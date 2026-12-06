@@ -1,8 +1,15 @@
 # Builds on Linux and Windows; the tests run on Linux, where those that read the game skip: CI has no copy of it. Then the same
-# scripted drive on both must hash the same, tick for tick. Every run keeps the game for each OS as an artifact; a tag
-# v* makes them a release.
+# scripted drive on both must hash the same, tick for tick. Every run keeps the game for each OS as an artifact;
+# release.yml calls this with a version to stamp.
 name: ci
-on: [push, pull_request]
+on:
+  push:
+  pull_request:
+  workflow_call:
+    inputs:
+      version:
+        type: string
+        required: true
 
 jobs:
   linux:
@@ -15,7 +22,7 @@ jobs:
       - name: raylib's system libraries
         run: sudo apt-get update && sudo apt-get install -y libgl1-mesa-dev libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev
       - run: ./download-deps.sh
-      - run: ./build.sh
+      - run: ./build.sh --version "${{ inputs.version || 'dev' }}"
       - run: odin test tests -vet -strict-style -out:build/tests.bin
       - id: drive_hash
         run: echo "lines=$(build/drive-hash | paste -sd,)" >> "$GITHUB_OUTPUT"
@@ -38,9 +45,11 @@ jobs:
       - uses: jdx/mise-action@v2
       - uses: ilammy/msvc-dev-cmd@v1
       - run: ./download-deps.sh
-      - run: ./build.sh
-      - name: rbr.exe is windowed
-        run: dumpbin //headers build/rbr.exe | grep -q "(Windows GUI)"
+      - run: ./build.sh --version "${{ inputs.version || 'dev' }}"
+      - name: rbr.exe is windowed, and still prints
+        run: |
+          dumpbin //headers build/rbr.exe | grep -q "(Windows GUI)"
+          build/rbr.exe --version | tee /dev/stderr | grep -q "^rbr-native "
       - run: odin run tests/unicorn_process -vet -strict-style -linker:lld -out:build/unicorn_process.exe
       - id: drive_hash
         run: echo "lines=$(build/drive-hash.exe | tr -d '\r' | paste -sd,)" >> "$GITHUB_OUTPUT"
@@ -70,19 +79,3 @@ jobs:
         run: |
           test -n "$LINUX"
           diff <(echo "$LINUX" | tr , '\n') <(echo "$WINDOWS" | tr , '\n')
-
-  release:
-    if: startsWith(github.ref, 'refs/tags/v')
-    needs: [linux, windows, same_drive]
-    runs-on: ubuntu-24.04
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/download-artifact@v4
-      - run: |
-          chmod +x rbr-linux-x86_64/rbr
-          tar -czf rbr-linux-x86_64.tar.gz -C rbr-linux-x86_64 rbr
-          (cd rbr-windows-x86_64 && zip -r ../rbr-windows-x86_64.zip .)
-          gh release create "$GITHUB_REF_NAME" rbr-linux-x86_64.tar.gz rbr-windows-x86_64.zip --repo "$GITHUB_REPOSITORY" --generate-notes
-        env:
-          GH_TOKEN: ${{ github.token }}

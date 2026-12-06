@@ -1,0 +1,48 @@
+# Started by build.sh --public: ci.yml builds both OSes stamped with the version and checks the drive hash, then the
+# release takes their packages. The license and readme are inside rbr (--license, --readme).
+name: release
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: release tag, e.g. v0.1.0
+        required: true
+        type: string
+      notes:
+        description: release notes
+        required: false
+        type: string
+        default: ""
+      prerelease:
+        description: mark as a pre-release
+        required: false
+        type: boolean
+        default: false
+
+jobs:
+  build:
+    uses: ./.github/workflows/ci.yml
+    with:
+      version: ${{ inputs.version }}
+
+  release:
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ inputs.version }}
+          NOTES: ${{ inputs.notes }}
+          PRERELEASE: ${{ inputs.prerelease }}
+        run: |
+          chmod +x rbr-linux-x86_64/rbr
+          tar -czf "rbr-$VERSION-linux-x86_64.tar.gz" -C rbr-linux-x86_64 rbr
+          (cd rbr-windows-x86_64 && zip -r "../rbr-$VERSION-windows-x86_64.zip" .)
+          prerelease_flag=""
+          [ "$PRERELEASE" = true ] && prerelease_flag=--prerelease
+          gh release create "$VERSION" "rbr-$VERSION-linux-x86_64.tar.gz" "rbr-$VERSION-windows-x86_64.zip" \
+            --target "$GITHUB_SHA" --title "$VERSION" --notes "$NOTES" $prerelease_flag
