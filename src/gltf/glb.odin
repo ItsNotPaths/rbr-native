@@ -32,6 +32,7 @@ Gltf :: struct {
 	scenes:             [dynamic]Scene `json:",omitempty"`,
 	nodes:              [dynamic]Node `json:",omitempty"`,
 	meshes:             [dynamic]Mesh `json:",omitempty"`,
+	skins:              [dynamic]Skin `json:",omitempty"`,
 	materials:          [dynamic]Material `json:",omitempty"`,
 	textures:           [dynamic]Texture `json:",omitempty"`,
 	images:             [dynamic]Image `json:",omitempty"`,
@@ -79,6 +80,7 @@ Node :: struct {
 	name:        string `json:",omitempty"`,
 	children:    [dynamic]int `json:",omitempty"`,
 	mesh:        Maybe(int) `json:",omitempty"`,
+	skin:        Maybe(int) `json:",omitempty"`,
 	transform:   Maybe([16]f32) `json:"matrix,omitempty"`, // column major; instead of translation, rotation and scale
 	translation: Maybe([3]f32) `json:",omitempty"`,
 	rotation:    Maybe([4]f32) `json:",omitempty"`, // quaternion x y z w
@@ -107,6 +109,13 @@ Instancing :: struct {
 }
 Visibility :: struct {
 	visible: bool,
+}
+
+// The nodes a skinned mesh follows, and an accessor of MAT4s taking the mesh's bind space into each one's.
+Skin :: struct {
+	name:                string `json:",omitempty"`,
+	joints:              [dynamic]int,
+	inverseBindMatrices: int,
 }
 
 Mesh :: struct {

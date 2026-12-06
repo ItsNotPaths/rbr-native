@@ -49,6 +49,19 @@ Car_Mesh :: struct {
 	triangles:  [][3]u16,
 	blocks:     []Face_Block,
 	dent:       Maybe(Mesh_Dent), // none: the mesh never moves with damage
+	skin:       Maybe(Mesh_Skin), // a person's: none on the cars
+}
+
+// How a person's mesh follows its bones: each vertex by up to four, weighted. The positions are in the bind pose.
+Mesh_Skin :: struct {
+	bones:   []Skin_Bone, // as the file sorts them, by name
+	joints:  [][4]u8, // per vertex, into bones
+	weights: [][4]f32, // per vertex; 0 past its last bone, and all 0 on a vertex the game left at the origin
+}
+
+Skin_Bone :: struct {
+	name: string,
+	bind: [4][4]f32, // row vectors, the bone's whole transform in the bind pose
 }
 
 // How the game dents a mesh: each vertex moves along its own vector by its zones' damage, min(1, the sum of each
@@ -70,8 +83,10 @@ Face_Block :: struct {
 Car_Record :: enum {
 	Mesh,
 	Deformable_Mesh,
+	Skinned_Mesh,
 	Camera,
 	Dummy,
+	Bone,
 	Point,
 	Collision,
 	Other,
@@ -124,11 +139,13 @@ car_record :: proc(type, kind: u32) -> Car_Record {
 	switch type {
 	case 0:
 		if kind == 1 do return .Mesh
+		if kind == 2 do return .Skinned_Mesh
 		if kind == 3 do return .Deformable_Mesh
 	case 2:
 		if kind == 0x0b do return .Camera
 	case 3:
 		if kind == 0x0d do return .Dummy
+		if kind == 0x0e do return .Bone // a dummy's body
 	case 0x10:
 		if kind == 0 do return .Collision
 	case 0x16:
@@ -146,7 +163,7 @@ take_car_node :: proc(cursor: ^Cursor, record: Car_Record, allocator := context.
 	if record == .Camera do take_bytes(cursor, 3 * 4) // near, an unknown 1, field of view
 	node.transform = take_file_transform(cursor)
 	if cursor.failed do return {}, .Bad_Layout
-	if record == .Mesh || record == .Deformable_Mesh do node.mesh = take_car_mesh(cursor, record == .Deformable_Mesh, allocator) or_return
+	if record == .Mesh || record == .Deformable_Mesh || record == .Skinned_Mesh do node.mesh = take_car_mesh(cursor, record, allocator) or_return
 	if record == .Collision do node.hull = take_car_hull(cursor, allocator) or_return
 	if cursor.failed do return {}, .Bad_Layout
 	return node, .None
@@ -185,7 +202,7 @@ take_file_transform :: proc(cursor: ^Cursor) -> (rows: [4][4]f32) {
 }
 
 @(private = "file")
-take_car_mesh :: proc(cursor: ^Cursor, deformable: bool, allocator := context.allocator) -> (mesh: Car_Mesh, error: Read_Error) {
+take_car_mesh :: proc(cursor: ^Cursor, record: Car_Record, allocator := context.allocator) -> (mesh: Car_Mesh, error: Read_Error) {
 	take_bytes(cursor, 6 * 4) // bounds
 	count := int(take_u32(cursor))
 	flags := take_u32(cursor)
@@ -229,12 +246,58 @@ take_car_mesh :: proc(cursor: ^Cursor, deformable: bool, allocator := context.al
 		if first_index % 3 != 0 || block.first_triangle > triangle_count || block.triangle_count > triangle_count - block.first_triangle do return {}, .Bad_Layout
 	}
 
-	moves: [][3]f32
-	if deformable do moves = take_morph(cursor, count, allocator) or_return
-	dent := take_zone_sets(cursor, moves, allocator) or_return
-	if moves_anything(dent) do mesh.dent = dent
+	if record == .Skinned_Mesh {
+		mesh.skin = take_skin(cursor, count, allocator) or_return
+	} else {
+		moves: [][3]f32
+		if record == .Deformable_Mesh do moves = take_morph(cursor, count, allocator) or_return
+		dent := take_zone_sets(cursor, moves, allocator) or_return
+		if moves_anything(dent) do mesh.dent = dent
+	}
 	if cursor.failed do return {}, .Bad_Layout
 	return mesh, .None
+}
+
+@(private = "file")
+MOST_BONES :: 255 // a joint index is a byte
+@(private = "file")
+SKIN_VERTEX_BYTES :: 32
+@(private = "file")
+BONE_STRIDE :: 64 // the file names a bone by its byte offset in a table of 4x4 matrices
+@(private = "file")
+NO_BONE :: -64 // the vertex has no more bones
+
+// The mesh's own transform (identity), the bones with their bind transforms, then per vertex four weights and four
+// bone offsets.
+@(private = "file")
+take_skin :: proc(cursor: ^Cursor, vertex_count: int, allocator := context.allocator) -> (skin: Mesh_Skin, error: Read_Error) {
+	take_bytes(cursor, 48)
+	bone_count := int(take_u32(cursor))
+	if cursor.failed || bone_count > MOST_BONES do return {}, .Bad_Layout
+	skin.bones = make([]Skin_Bone, bone_count, allocator)
+	for &bone in skin.bones {
+		bone.name = take_name(cursor, allocator)
+		bone.bind = take_file_transform(cursor)
+	}
+	if int(take_u32(cursor)) != vertex_count || !fits(cursor, vertex_count, SKIN_VERTEX_BYTES) do return {}, .Bad_Layout
+	skin.joints = make([][4]u8, vertex_count, allocator)
+	skin.weights = make([][4]f32, vertex_count, allocator)
+	for vertex in 0 ..< vertex_count {
+		for &weight in skin.weights[vertex] do weight = take_f32(cursor)
+		ended := false
+		for slot in 0 ..< 4 {
+			offset := i32(take_u32(cursor))
+			if offset == NO_BONE do ended = true
+			if ended {
+				skin.weights[vertex][slot] = 0
+				continue
+			}
+			if offset < 0 || offset % BONE_STRIDE != 0 || int(offset / BONE_STRIDE) >= bone_count do return {}, .Bad_Layout
+			if !(skin.weights[vertex][slot] >= 0 && skin.weights[vertex][slot] <= 1) do return {}, .Bad_Layout
+			skin.joints[vertex][slot] = u8(offset / BONE_STRIDE)
+		}
+	}
+	return skin, .None
 }
 
 // Morph targets of a vertex vector each; the game moved the vertices along the first one only. None when the mesh

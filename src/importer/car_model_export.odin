@@ -20,7 +20,6 @@ Mesh_Use :: enum {
 	Not_Built,
 }
 
-@(private = "file")
 Car_Sources :: struct {
 	car:      string, // the exported textures/<car>/ folder's name
 	textures: string, // the exported textures/ folder
@@ -214,7 +213,6 @@ add_car_mesh :: proc(builder: ^Glb_Builder, sources: ^Car_Sources, node: Car_Nod
 
 // <car>.ini names each face block's shader; <car>_shaders.ini names the material's texture and whether it has an
 // opacity map. A block named for no material, or a material with no texture, draws untextured.
-@(private = "file")
 car_material :: proc(builder: ^Glb_Builder, sources: ^Car_Sources, node_name: string, number: int, material_name: string) -> (index: Maybe(int), error: Export_Error) {
 	shader, has_shader := ini_value(sources.nodes, node_name, fmt.tprintf("FaceBlock%d_Shader", number))
 	key := fmt.tprintf("%s|%v|%s", material_name, has_shader, shader)
@@ -368,7 +366,6 @@ ini_value :: proc(sections: ini.Map, section, key: string) -> (string, bool) {
 	return value, has && value != ""
 }
 
-@(private = "file")
 read_ini_capped :: proc(path: string) -> (ini.Map, Export_Error) {
 	text, read_error := read_file_capped(path, CAR_MODEL_MOST_BYTES, context.temp_allocator)
 	if read_error != .None do return nil, car_model_problem(path, "ini", read_error)
@@ -377,7 +374,6 @@ read_ini_capped :: proc(path: string) -> (ini.Map, Export_Error) {
 	return sections, .None
 }
 
-@(private = "file")
 car_model_problem :: proc(car, file: string, error: Read_Error) -> Export_Error {
 	log.warnf("%s: %s: %v", car, file, error)
 	return .Bad_Input

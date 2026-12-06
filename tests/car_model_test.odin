@@ -457,7 +457,6 @@ car_model_file :: proc() -> (file: Car_Model_File) {
 	return
 }
 
-@(private = "file")
 append_words :: proc(data: ^[dynamic]u8, values: ..u32) {
 	for value in values {
 		bytes: [4]u8
@@ -466,14 +465,12 @@ append_words :: proc(data: ^[dynamic]u8, values: ..u32) {
 	}
 }
 
-@(private = "file")
 append_half :: proc(data: ^[dynamic]u8, value: u16) {
 	bytes: [2]u8
 	endian.unchecked_put_u16le(bytes[:], value)
 	append(data, ..bytes[:])
 }
 
-@(private = "file")
 append_floats :: proc(data: ^[dynamic]u8, values: ..f32) {
 	for value in values do append_words(data, transmute(u32)value)
 }

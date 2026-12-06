@@ -25,6 +25,7 @@ Export :: struct {
 EXPORTS :: [?]Export {
 	{"textures", export_textures},
 	{"car models", export_car_models},
+	{"people", export_people},
 	{"stage models", export_stage_models},
 	{"materials", export_materials},
 	{"prop bodies", export_prop_bodies},
