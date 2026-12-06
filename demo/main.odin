@@ -76,7 +76,7 @@ main :: proc() {
 		frame_time := rl.GetFrameTime()
 		pad = pressed_pad(pad)
 		_, flying := free_camera.?
-		controls := read_controls(pad, !flying, steering, sim.filter_speed(world.car_state.body), frame_time)
+		controls := read_controls(pad, !flying, steering, host.filter_speed(world.car_state.body), frame_time)
 		steering = controls.steering
 		_, crashing := crash.?
 		if crashing do controls = {} // the runs' start is not in the drive: they stay out of it
@@ -284,7 +284,7 @@ read_controls :: proc(pad: Maybe(i32), keys_drive: bool, last_steering: f32, spe
 		return 0
 	}
 	keyboard: f32 = keys_drive ? 1 : 0
-	controls.steering = sim.filter_steering(sim.BUTTON_FILTER, keyboard * (key(.RIGHT, .D) - key(.LEFT, .A)), last_steering, speed, step)
+	controls.steering = host.filter_steering(host.BUTTON_FILTER, keyboard * (key(.RIGHT, .D) - key(.LEFT, .A)), last_steering, speed, step)
 	controls.throttle = keyboard * key(.UP, .W)
 	controls.brake = keyboard * key(.DOWN, .S)
 	controls.clutch = keyboard * key(.LEFT_SHIFT)
@@ -293,7 +293,7 @@ read_controls :: proc(pad: Maybe(i32), keys_drive: bool, last_steering: f32, spe
 	down := keys_drive && rl.IsKeyPressed(.Q)
 	if slot, chosen := pad.?; chosen {
 		stick := rl.GetGamepadAxisMovement(slot, .LEFT_X)
-		if abs(stick) > 0.05 do controls.steering = sim.filter_steering(sim.STICK_FILTER, stick, last_steering, speed, step)
+		if abs(stick) > 0.05 do controls.steering = host.filter_steering(host.STICK_FILTER, stick, last_steering, speed, step)
 		// triggers rest at -1
 		controls.throttle = max(controls.throttle, (rl.GetGamepadAxisMovement(slot, .RIGHT_TRIGGER) + 1) / 2)
 		controls.brake = max(controls.brake, (rl.GetGamepadAxisMovement(slot, .LEFT_TRIGGER) + 1) / 2)

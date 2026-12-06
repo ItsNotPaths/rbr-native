@@ -81,3 +81,15 @@ wall_answers_with_a_respawn :: proc(test: ^testing.T) {
 	host.answer_events(&session, events)
 	testing.expect_value(test, session.order, sim.Order(sim.Respawn{}))
 }
+
+@(test)
+driver_reset_only_when_nearly_still :: proc(test: ^testing.T) {
+	world := sim.Sim{}
+	world.car_state.body.velocity = {0, -2, 0}
+	session := host.Session{world = &world}
+	testing.expect(test, !host.ask_reset(&session))
+	testing.expect_value(test, session.order, nil)
+	world.car_state.body.velocity = {0, -1, 0}
+	testing.expect(test, host.ask_reset(&session))
+	testing.expect_value(test, session.order, sim.Order(sim.Respawn{}))
+}
