@@ -9,8 +9,9 @@ MINGW* | MSYS* | CYGWIN*)
 	executable=.exe
 	compilers=-DCMAKE_C_COMPILER=cl
 	world_target=-Dtarget=x86_64-windows-msvc
+	linker=-linker:lld # the world's compiler_rt has weak memset and kin, which lld leaves to the C runtime
 	;;
-*) executable= compilers= world_target= ;;
+*) executable= compilers= world_target= linker= ;;
 esac
 vendor/forms/libforms/build.sh
 # shellcheck disable=SC2086 # each flag its own argument
@@ -20,9 +21,9 @@ ninja -C vendor/unicorn/build >/dev/null
 # shellcheck disable=SC2086
 (cd vendor/gravlparty/sim && zig build -Drelease $world_target)
 mkdir -p build
-odin build src/import_command -out:build/rbr-import$executable -vet -strict-style
-odin build src/test_ground -out:build/rbr-levelgen$executable -vet -strict-style
-odin build src/front_end -out:build/rbr$executable -vet -strict-style
-odin build src/drive_compare -out:build/drive-compare$executable -vet -strict-style
+odin build src/import_command -out:build/rbr-import$executable -vet -strict-style $linker
+odin build src/test_ground -out:build/rbr-levelgen$executable -vet -strict-style $linker
+odin build src/front_end -out:build/rbr$executable -vet -strict-style $linker
+odin build src/drive_compare -out:build/drive-compare$executable -vet -strict-style $linker
 odin check src/host -no-entry-point -vet -strict-style
 echo build/rbr-import build/rbr-levelgen build/rbr build/drive-compare

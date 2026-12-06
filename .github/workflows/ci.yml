@@ -25,4 +25,4 @@ jobs:
       - uses: ilammy/msvc-dev-cmd@v1
       - run: ./download-deps.sh
       - run: ./build.sh
-      - run: odin test tests -vet -strict-style -out:build/tests.exe
+      - run: odin test tests -vet -strict-style -linker:lld -out:build/tests.exe
