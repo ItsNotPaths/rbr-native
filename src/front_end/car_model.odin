@@ -41,6 +41,10 @@ Mount_Drive :: struct {
 Steering_Wheel_Drive :: struct {
 	sense: f32, // 1 or -1, so a right turn turns it clockwise to the driver
 }
+// Turned about its own y, its pivot, up the glass and back as the wipers run.
+Wiper_Drive :: struct {
+	sweep: f32, // radians from rest to the top
+}
 // A suspension link kept where its parent puts it, turned to point at its target dummy: an arm on the hub at a
 // point on the body, a strut on the body at a point on the hub.
 Link_Drive :: struct {
@@ -55,9 +59,21 @@ Car_Node_Drive :: union #no_nil {
 	Mount_Drive,
 	Link_Drive,
 	Steering_Wheel_Drive,
+	Wiper_Drive,
 }
 
 STEERING_WHEEL_NODES := [?]string{"i_steeringwheel", "e_steeringwheel"}
+
+WIPER_NODES := [?]struct {
+	name:  string,
+	sweep: f32,
+}{
+	{"i_wiper_l", 79.2 * math.RAD_PER_DEG},
+	{"e_wiper_l", 79.2 * math.RAD_PER_DEG},
+	{"i_wiper_r", 75.6 * math.RAD_PER_DEG},
+	{"e_wiper_r", 75.6 * math.RAD_PER_DEG},
+}
+WIPER_HALF_CYCLE :: 0.4 // seconds up, the same back down
 
 HINGE_NODES := [sim.Hinged_Part]string {
 	.Door_Left  = "e_door_l",
@@ -99,6 +115,7 @@ Car_Model :: struct {
 	placed:  []bool, // shown this frame
 	seats:   [Seat]Maybe(int), // the node each person sits at
 	steering_wheel: Maybe(int), // the cockpit's, which the driver's hands hold
+	wiper_time: f32, // seconds into the wipers' up and back cycle, at rest at its start
 }
 
 Seat :: enum {
@@ -233,6 +250,7 @@ update_dents :: proc(model: ^Car_Model, dents: [256]f32) {
 node_drive :: proc(name: string) -> Car_Node_Drive {
 	for node, part in HINGE_NODES do if name == node do return Hinge_Drive{part}
 	for node, part in MOUNT_NODES do if name == node do return Mount_Drive{part}
+	for wiper in WIPER_NODES do if name == wiper.name do return Wiper_Drive{wiper.sweep}
 	for suffix, corner in CORNER_SUFFIXES {
 		if !strings.has_suffix(name, suffix) do continue
 		if strings.has_prefix(name, "e_wheel_") do return Wheel_Drive{corner}
@@ -241,10 +259,11 @@ node_drive :: proc(name: string) -> Car_Node_Drive {
 	return Follows_Parent{}
 }
 
-// This frame's node transforms and dents: the vehicle frame at the body's pose less the centre of gravity.
-pose_car_model :: proc(model: ^Car_Model, seat: ^sim.Car_Seat, placement: dataset.Car_Placement, dents: [256]f32, link: sim.World_Link) {
+// This frame's node transforms, dents and wipers: the vehicle frame at the body's pose less the centre of gravity.
+pose_car_model :: proc(model: ^Car_Model, seat: ^sim.Car_Seat, placement: dataset.Car_Placement, dents: [256]f32, link: sim.World_Link, wipers_running: bool, frame_time: f32) {
 	car, state := seat.car, seat.state
 	update_dents(model, dents)
+	advance_wipers(model, wipers_running, frame_time)
 	body := linalg.matrix4_translate(state.body.position) * linalg.matrix4_from_quaternion(state.body.orientation)
 	poses: [sim.Corner]sim.Wheel_Pose
 	for wheel, corner in car.wheels {
@@ -259,6 +278,21 @@ pose_car_model :: proc(model: ^Car_Model, seat: ^sim.Car_Seat, placement: datase
 		link := node.drive.(Link_Drive) or_continue
 		if model.placed[index] && model.placed[link.target] do model.worlds[index] = aimed(model, index, link)
 	}
+}
+
+// While running the wipers sweep on; switched off, they finish the cycle and rest.
+@(private = "file")
+advance_wipers :: proc(model: ^Car_Model, running: bool, frame_time: f32) {
+	if !running && model.wiper_time == 0 do return
+	model.wiper_time += frame_time
+	if model.wiper_time < 2 * WIPER_HALF_CYCLE do return
+	model.wiper_time = running ? math.mod(model.wiper_time, 2 * WIPER_HALF_CYCLE) : 0
+}
+
+// How far up its sweep a wiper is now, 0 at rest to 1 at the top.
+@(private = "file")
+wiper_share :: proc(time: f32) -> f32 {
+	return time < WIPER_HALF_CYCLE ? time / WIPER_HALF_CYCLE : 2 - time / WIPER_HALF_CYCLE
 }
 
 // The posed car's opaque parts or its glass: the cockpit draws the interior meshes, every other view the rest.
@@ -344,6 +378,10 @@ place_car_node :: proc(placing: ^Car_Placing, index: int, parent_world: matrix[4
 	case Steering_Wheel_Drive:
 		angle := sim.steering_wheel_angle(placing.seat.car.steering, placing.seat.state.steering)
 		world = parent_world * node.local * linalg.matrix4_rotate(angle * drive.sense, [3]f32{0, 0, 1})
+	case Wiper_Drive:
+		// the game's turn, mirrored into glTF's frame: negative goes up the glass
+		angle := wiper_share(placing.model.wiper_time) * drive.sweep
+		world = parent_world * node.local * linalg.matrix4_rotate(-angle, [3]f32{0, 1, 0})
 	case Mount_Drive:
 		mount := placing.seat.state.mounts[drive.part]
 		world = with_car(placing, linalg.matrix4_translate(mount.offset)) * parent_world * node.local

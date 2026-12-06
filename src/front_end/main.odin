@@ -146,6 +146,7 @@ drive :: proc(setup: host.Session_Setup, surface: string, data_folder: string) {
 	show_collision := !on_stage
 	brake_walls := brake_wall_mesh(world.level) if on_stage else {}
 	show_brake_walls := on_stage
+	wipers_running := false // the player's until there is rain
 	free_camera: Maybe(Free_Camera)
 	crash: Maybe(Crash_Replay)
 
@@ -172,6 +173,7 @@ drive :: proc(setup: host.Session_Setup, surface: string, data_folder: string) {
 		if rl.IsKeyPressed(.F) do free_camera = nil if flying else free_camera_from(screen_camera)
 		if rl.IsKeyPressed(.V) || pad_button_pressed(pad, .RIGHT_FACE_UP) do camera.next_mode(&driving_camera)
 		if rl.IsKeyPressed(.H) do strike(session)
+		if rl.IsKeyPressed(.I) do wipers_running = !wipers_running
 		if replay, running := crash.?; running do crash = advance_crash(replay, frame_time)
 		if rl.IsKeyPressed(.X) && gltf_level {
 			crash = nil if crashing else start_crash_run(local)
@@ -201,7 +203,7 @@ drive :: proc(setup: host.Session_Setup, surface: string, data_folder: string) {
 		}
 		screen_camera.fovy = math.to_degrees(view.field_of_view)
 		cockpit := view.cockpit && has_car_model && !show_collision
-		if has_car_model do pose_car_model(&car_model, local, session.placement, session.seen[session.seat].dents, world.world)
+		if has_car_model do pose_car_model(&car_model, local, session.placement, session.seen[session.seat].dents, world.world, wipers_running, frame_time)
 
 		draw_start := time.tick_now()
 		rl.BeginDrawing()
@@ -240,7 +242,7 @@ drive :: proc(setup: host.Session_Setup, surface: string, data_folder: string) {
 			draw_columns({fmt.ctprintf("%.0f m from the start", along), fmt.ctprintf("%s", surface_text(world.level, body.position))}, {260, 420}, 20, 90, 22)
 			if show_brake_walls do rl.DrawText(fmt.ctprintf("bounds: walls orange, penetration magenta, others grey (%d drawn, %d off the ground)", brake_walls.drawn, brake_walls.unplaced), 20, 118, 18, rl.BLACK)
 		}
-		rl.DrawText("press any pad button to use the pad   stick/arrows steer  RT/W throttle  LT/S brake  LB RB/Q E shift  A/shift clutch  B/space handbrake  R reset  H hit  V/Y camera  right stick look round  C collision  X crash test (test ground)  T timing  B brake walls  F free camera (WASD QE, shift fast, right mouse look; the pad still drives)", 20, 60, 18, rl.DARKGRAY)
+		rl.DrawText("press any pad button to use the pad   stick/arrows steer  RT/W throttle  LT/S brake  LB RB/Q E shift  A/shift clutch  B/space handbrake  R reset  H hit  I wipers  V/Y camera  right stick look round  C collision  X crash test (test ground)  T timing  B brake walls  F free camera (WASD QE, shift fast, right mouse look; the pad still drives)", 20, 60, 18, rl.DARKGRAY)
 		if replay, running := crash.?; running do rl.DrawText(fmt.ctprintf("crash test at 50 mph, 45 degrees to the wall: %.1f of %.0f s", replay.time, CRASH_RUN_TIME), 20, 150, 26, rl.MAROON)
 		if diagnostics.shown do draw_diagnostics(&diagnostics)
 		timing.draw_cost = seconds_since(draw_start)
