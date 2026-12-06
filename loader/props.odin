@@ -54,9 +54,10 @@ add_fixed_props :: proc(props: ^Fixed_Props, collision: dataset.Stage_Prop_Colli
 // Props that move: each shape a hull of one surface, each placement a prop resting where the stage put it, filed by
 // its rest place. A prop's surface takes a material index past the ground's.
 Moving_Props :: struct {
-	shapes: [dynamic]sim.Prop_Shape,
-	bodies: [dynamic]sim.Prop_Body,
-	props:  [dynamic]sim.Level_Prop,
+	shapes:  [dynamic]sim.Prop_Shape,
+	bodies:  [dynamic]sim.Prop_Body,
+	props:   [dynamic]sim.Level_Prop,
+	handles: [dynamic]u32, // by props, the render object that moves with each
 }
 
 add_moving_props :: proc(props: ^Moving_Props, materials: ^[dynamic]sim.Material, collision: dataset.Stage_Prop_Collision, bodies: dataset.Prop_Body_Table, table: dataset.Material_Table, allocator := context.allocator) -> string {
@@ -94,7 +95,8 @@ add_moving_props :: proc(props: ^Moving_Props, materials: ^[dynamic]sim.Material
 		for placement in shape.placements {
 			if placement.scale.x * placement.scale.y * placement.scale.z <= 0 do return fmt.tprintf("prop %s: a moving prop mirrored or flat", shape.name)
 			rest := sim.Body_Pose{placement.position, placement.rotation}
-			append(&props.props, sim.Level_Prop{len(props.shapes) - 1, body, rest, placement.scale, placement.handle})
+			append(&props.props, sim.Level_Prop{len(props.shapes) - 1, body, rest, placement.scale})
+			append(&props.handles, placement.handle)
 		}
 	}
 	return ""

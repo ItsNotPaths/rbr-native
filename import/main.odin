@@ -6,6 +6,7 @@ import "../exe"
 import "core:os"
 import "core:path/filepath"
 import "core:strings"
+import dataset "../dataset"
 import sim "../vendor/gravlparty/sim/rbr"
 
 Export_Error :: enum {
@@ -68,6 +69,7 @@ export_car_physics :: proc(game_directory, output_directory: string) -> Export_E
 	extract_tyre_constants(run, tyres, &reader)
 
 	cars := new([len(CARS)][len(SURFACES)]sim.Car, context.temp_allocator)
+	placements: [len(CARS)][len(SURFACES)]dataset.Car_Placement
 	folders := CAR_FOLDERS
 	for car, car_index in CARS {
 		nodes, model_problem := read_car_model_nodes(game_directory, folders[car_index])
@@ -82,11 +84,12 @@ export_car_physics :: proc(game_directory, output_directory: string) -> Export_E
 			result := &cars[car_index][surface_index]
 			result^ = template^
 			import_chassis(result, files, &reader)
+			placements[car_index][surface_index] = import_car_placement(files, &reader)
 			import_drivetrain(&result.drivetrain, files, &reader)
 			import_control_unit(&result.control_unit, result.drivetrain.forward_gears, files, &reader)
 			import_engine(&result.engine, files, &reader)
 			if model_problem != "" do continue
-			hull, hull_problem := import_hull(nodes, result.centre_of_gravity, context.temp_allocator)
+			hull, hull_problem := import_hull(nodes, placements[car_index][surface_index].centre_of_gravity, context.temp_allocator)
 			if hull_problem != "" do append(&reader.problems, fmt.tprintf("%s: %s", reader.car, hull_problem))
 			result.hull = hull
 			import_part_hulls(result, nodes, &reader)
@@ -106,8 +109,11 @@ export_car_physics :: proc(game_directory, output_directory: string) -> Export_E
 		shared, surfaces := car_forms(cars[car_index], car_notes(car))
 		if !write_file_whole(path_join(folder, "car.forms"), transmute([]u8)shared) do return .Write_Failed
 		for surface, surface_index in SURFACES {
+			builder = strings.builder_make(context.temp_allocator)
+			strings.write_string(&builder, surfaces[surface_index])
+			write_forms(&builder, placements[car_index][surface_index])
 			path := path_join(folder, fmt.tprintf("%s.forms", surface))
-			if !write_file_whole(path, transmute([]u8)surfaces[surface_index]) do return .Write_Failed
+			if !write_file_whole(path, builder.buf[:]) do return .Write_Failed
 		}
 	}
 	return .None

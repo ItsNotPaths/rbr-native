@@ -2,6 +2,7 @@ package main
 
 import "core:fmt"
 import "core:math/linalg"
+import dataset "../dataset"
 import sim "../vendor/gravlparty/sim/rbr"
 
 // One car on one surface as the game merged it: the car's common file, then its surface file, in the def table;
@@ -43,10 +44,13 @@ MOUNTED_NAMES := [sim.Mounted_Part]string {
 	.Wing         = "CAR_WING",
 }
 
+import_car_placement :: proc(files: Car_Files, reader: ^Field_Reader) -> dataset.Car_Placement {
+	return {centre_of_gravity = def_vector(reader, files, "CAR_BODY", "vecCenterOfGravity")}
+}
+
 // The car's frame starts at its centre of gravity, so every body point is moved by it once; directions are not.
 import_chassis :: proc(car: ^sim.Car, files: Car_Files, reader: ^Field_Reader) {
-	centre := def_vector(reader, files, "CAR_BODY", "vecCenterOfGravity")
-	car.centre_of_gravity = centre
+	centre := import_car_placement(files, reader).centre_of_gravity
 
 	car.body.inverse_mass = def_number(reader, files, "CAR_ROOT", "InverseMass")
 	inertia := def_vector(reader, files, "CAR_ROOT", "vecLocalInverseInertiaDiagonal")

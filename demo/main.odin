@@ -124,12 +124,12 @@ main :: proc() {
 			draw_props(world, body.position)
 			draw_triggers(world.level, body.position)
 		} else {
-			draw_stage_models(&models, &drawing, camera, prop_moves(world), lost_props(world))
+			draw_stage_models(&models, &drawing, camera, prop_moves(session), lost_props(session))
 		}
 		if show_collision || !has_car_model {
 			draw_car(car, world.tyre, state^)
 		} else {
-			draw_car_model(&car_model, &drawing, car, world.tyre, state^, world.world)
+			draw_car_model(&car_model, &drawing, car, session.placement, world.tyre, state^, world.world)
 		}
 		if show_brake_walls do draw_brake_walls(brake_walls, ground_material)
 		rl.EndMode3D()

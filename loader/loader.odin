@@ -6,6 +6,7 @@ import "core:fmt"
 import "core:os"
 import "core:reflect"
 import "core:strings"
+import "../dataset"
 import forms "../vendor/forms/libforms/src"
 import sim "../vendor/gravlparty/sim/rbr"
 
@@ -16,22 +17,10 @@ Load_Error :: struct {
 
 // One car on one surface: cars/<car>/<surface>.forms, which takes in car.forms and damage.forms.
 load_car :: proc(path: string, allocator := context.allocator) -> (car: sim.Car, error: Load_Error) {
-	if !os.exists(path) do return car, {no_such_file(path, allocator)}
-	file := forms.read(strings.clone_to_cstring(path, context.temp_allocator))
+	file, open_problem := open_forms(path, allocator)
+	if open_problem != "" do return car, {open_problem}
 	defer forms.close(file)
-	if problem := forms.problem(file); problem != nil do return car, {strings.clone(string(problem), allocator)}
-	// each field from the first (car ...) form that has it: the surface's own, then the shared, then the damage
-	reader := Reader{file, make([dynamic]string, context.temp_allocator), allocator}
-	for field in reflect.struct_fields_zipped(sim.Car) {
-		key := kebab(field.name)
-		value := forms.find(file, strings.clone_to_cstring(key, context.temp_allocator))
-		if value == nil do return car, {fmt.aprintf("%s: no %s", path, key, allocator = allocator)}
-		append(&reader.path, key)
-		if problem := read_value(&reader, value, any{rawptr(uintptr(&car) + field.offset), field.type.id}); problem != "" {
-			return car, {fmt.aprintf("%s: %s", path, problem, allocator = allocator)}
-		}
-		pop(&reader.path)
-	}
+	if problem := read_fields(file, path, car, allocator); problem != "" do return car, {problem}
 	car.engine.work = sim.build_work_table(car.engine.geometry) // built from the cylinder, not kept in the file
 	if !car.drivetrain.driven[.Front] && !car.drivetrain.driven[.Rear] do return car, {fmt.aprintf("%s: drivetrain.driven: no axle driven", path, allocator = allocator)}
 	if problem := hull_problem(car.hull); problem != "" do return car, {fmt.aprintf("%s: hull: %s", path, problem, allocator = allocator)}
@@ -42,6 +31,43 @@ load_car :: proc(path: string, allocator := context.allocator) -> (car: sim.Car,
 		if problem := hull_problem(mount.hull); problem != "" do return car, {fmt.aprintf("%s: %v hull: %s", path, part, problem, allocator = allocator)}
 	}
 	return car, {}
+}
+
+// The host's part of a car file: where it puts the model.
+load_car_placement :: proc(path: string, allocator := context.allocator) -> (placement: dataset.Car_Placement, error: Load_Error) {
+	file, open_problem := open_forms(path, allocator)
+	if open_problem != "" do return placement, {open_problem}
+	defer forms.close(file)
+	return placement, {read_fields(file, path, placement, allocator)}
+}
+
+@(private = "file")
+open_forms :: proc(path: string, allocator: runtime.Allocator) -> (file: ^forms.File, problem: string) {
+	if !os.exists(path) do return nil, no_such_file(path, allocator)
+	file = forms.read(strings.clone_to_cstring(path, context.temp_allocator))
+	if read_problem := forms.problem(file); read_problem != nil {
+		forms.close(file)
+		return nil, strings.clone(string(read_problem), allocator)
+	}
+	return file, ""
+}
+
+// Each of target's fields from the first form in the file with its key: a surface's own, then the shared, then the
+// damage.
+@(private = "file")
+read_fields :: proc(file: ^forms.File, path: string, target: any, allocator: runtime.Allocator) -> string {
+	reader := Reader{file, make([dynamic]string, context.temp_allocator), allocator}
+	for field in reflect.struct_fields_zipped(target.id) {
+		key := kebab(field.name)
+		value := forms.find(file, strings.clone_to_cstring(key, context.temp_allocator))
+		if value == nil do return fmt.aprintf("%s: no %s", path, key, allocator = allocator)
+		append(&reader.path, key)
+		if problem := read_value(&reader, value, any{rawptr(uintptr(target.data) + field.offset), field.type.id}); problem != "" {
+			return fmt.aprintf("%s: %s", path, problem, allocator = allocator)
+		}
+		pop(&reader.path)
+	}
+	return ""
 }
 
 // A hull fits the room the sim keeps for it, every index it holds lands inside it, and its zone data matches it.

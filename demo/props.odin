@@ -9,7 +9,8 @@ import "../vendor/gravlparty/sim/rbr/gravlparty"
 PROP_DRAW_DISTANCE :: 150 // m from the car the collision view draws props
 
 // By render handle, each moved prop's move from its rest pose to now, in the screen's frame.
-prop_moves :: proc(world: ^sim.Sim) -> map[u32]rl.Matrix {
+prop_moves :: proc(session: ^host.Session) -> map[u32]rl.Matrix {
+	world := session.world
 	moves := make(map[u32]rl.Matrix, context.temp_allocator)
 	for prop, index in world.level.props {
 		if sim.prop_lost(world.world, index) do continue
@@ -17,7 +18,7 @@ prop_moves :: proc(world: ^sim.Sim) -> map[u32]rl.Matrix {
 		if pose == prop.rest do continue
 		now := sim_to_screen(pose_matrix(pose))
 		rest := sim_to_screen(pose_matrix(prop.rest))
-		moves[prop.handle] = rl.Matrix(now * linalg.inverse(rest))
+		moves[session.prop_handles[index]] = rl.Matrix(now * linalg.inverse(rest))
 	}
 	return moves
 }
@@ -42,9 +43,9 @@ draw_props :: proc(world: ^sim.Sim, near: [3]f32) {
 }
 
 // By render handle, the props that fell off the stage: not drawn.
-lost_props :: proc(world: ^sim.Sim) -> map[u32]bool {
+lost_props :: proc(session: ^host.Session) -> map[u32]bool {
 	lost := make(map[u32]bool, context.temp_allocator)
-	for prop, index in world.level.props do if sim.prop_lost(world.world, index) do lost[prop.handle] = true
+	for handle, index in session.prop_handles do if sim.prop_lost(session.world.world, index) do lost[handle] = true
 	return lost
 }
 

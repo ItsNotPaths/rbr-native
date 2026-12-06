@@ -17,20 +17,20 @@ TRIANGLES :: 4 // a primitive's mode
 TANGENT_SLACK :: 1e-3 // of the larger tangent: a key's in and out tangent as one
 SHEAR_SLACK :: 1e-4 // a node's axes this far from square are sheared
 
-load_gltf_level :: proc(glb_path, materials_path, prop_bodies_path: string, wetness: dataset.Wetness, allocator := context.allocator) -> (level: sim.Level, error: Load_Error) {
+load_gltf_level :: proc(glb_path, materials_path, prop_bodies_path: string, wetness: dataset.Wetness, allocator := context.allocator) -> (level: sim.Level, prop_handles: []u32, error: Load_Error) {
 	table: dataset.Material_Table
 	bodies: dataset.Prop_Body_Table
-	if problem := load_form(materials_path, table, allocator); problem != "" do return level, {problem}
-	if problem := load_form(prop_bodies_path, bodies, allocator); problem != "" do return level, {problem}
+	if problem := load_form(materials_path, table, allocator); problem != "" do return level, nil, {problem}
+	if problem := load_form(prop_bodies_path, bodies, allocator); problem != "" do return level, nil, {problem}
 	data, read_problem := read_capped(glb_path, gltf.GLB_MOST_BYTES)
-	if read_problem != "" do return level, {strings.clone(read_problem, allocator)}
+	if read_problem != "" do return level, nil, {strings.clone(read_problem, allocator)}
 	return read_gltf_level(data, table, bodies, wetness, glb_path, allocator)
 }
 
 // A glb's bytes as a level; name: the level's, for its problems.
-read_gltf_level :: proc(data: []u8, table: dataset.Material_Table, bodies: dataset.Prop_Body_Table, wetness: dataset.Wetness, name: string, allocator := context.allocator) -> (level: sim.Level, error: Load_Error) {
+read_gltf_level :: proc(data: []u8, table: dataset.Material_Table, bodies: dataset.Prop_Body_Table, wetness: dataset.Wetness, name: string, allocator := context.allocator) -> (level: sim.Level, prop_handles: []u32, error: Load_Error) {
 	parts, parts_problem := gltf_level_parts(data, table, wetness, allocator)
-	if parts_problem != "" do return level, problem("%s: %s", name, parts_problem, allocator = allocator)
+	if parts_problem != "" do return level, nil, problem("%s: %s", name, parts_problem, allocator = allocator)
 	return assemble_level(parts, bodies, table, name, allocator)
 }
 

@@ -53,29 +53,34 @@ Session_Setup :: struct {
 }
 
 Session :: struct {
-	setup: Session_Setup,
-	world: ^sim.Sim,
-	carry: Frame_Carry,
-	shift: sim.Gear_Change, // pressed, waiting for the next step to take it
-	order: sim.Order, // the rules' answer to the last step's events, for the next step
+	setup:        Session_Setup,
+	world:        ^sim.Sim,
+	placement:    dataset.Car_Placement, // where the car's model sits on its body
+	prop_handles: []u32, // by Level.props, the render object that moves with each
+	carry:        Frame_Carry,
+	shift:        sim.Gear_Change, // pressed, waiting for the next step to take it
+	order:        sim.Order, // the rules' answer to the last step's events, for the next step
 }
 
 // The setup's car, tyres and level in the step, the car at rest at the start. The car stays in the sim: handing a
 // sim.Car back as one of several results hangs this compiler's code generation.
 start_session :: proc(setup: Session_Setup) -> (session: ^Session, problem: string) {
-	car, car_error := loader.load_car(fmt.tprintf("%s/cars/%s/%s.forms", setup.assets, setup.car, SURFACE_FILES[setup.tyre]))
+	car_path := fmt.tprintf("%s/cars/%s/%s.forms", setup.assets, setup.car, SURFACE_FILES[setup.tyre])
+	car, car_error := loader.load_car(car_path)
 	if car_error.problem != "" do return nil, car_error.problem
+	placement, placement_error := loader.load_car_placement(car_path)
+	if placement_error.problem != "" do return nil, placement_error.problem
 	tyres, tyre_error := loader.load_tyres(fmt.tprintf("%s/tyres.forms", setup.assets))
 	if tyre_error.problem != "" do return nil, tyre_error.problem
 	world := new(sim.Sim)
 	world.car = car
 	world.tyre = tyres[setup.tyre]
 	world.assists = {.Clutch_Help}
-	level, level_problem := load_session_level(setup)
+	level, prop_handles, level_problem := load_session_level(setup)
 	if level_problem != "" do return nil, level_problem
 	world.level = level
 	session = new(Session)
-	session^ = {setup = setup, world = world}
+	session^ = {setup = setup, world = world, placement = placement, prop_handles = prop_handles}
 	if !start_world(session) do return nil, "the world refused the car or the level"
 	return session, ""
 }
@@ -123,27 +128,28 @@ start_world :: proc(session: ^Session) -> bool {
 }
 
 @(private = "file")
-load_session_level :: proc(setup: Session_Setup) -> (level: sim.Level, problem: string) {
+load_session_level :: proc(setup: Session_Setup) -> (level: sim.Level, prop_handles: []u32, problem: string) {
 	materials, bodies := fmt.tprintf("%s/materials.forms", setup.assets), fmt.tprintf("%s/prop_bodies.forms", setup.assets)
 	stage, staged := setup.stage.?
 	if !staged {
 		table: dataset.Material_Table
-		if table_problem := loader.load_form(materials, table); table_problem != "" do return {}, table_problem
+		if table_problem := loader.load_form(materials, table); table_problem != "" do return {}, nil, table_problem
 		ground, found := loader.material_by_name(table, FLAT_GROUNDS[setup.tyre])
-		if !found do return {}, fmt.tprintf("no material %s", FLAT_GROUNDS[setup.tyre])
+		if !found do return {}, nil, fmt.tprintf("no material %s", FLAT_GROUNDS[setup.tyre])
 		return {
 				ground = FLAT_GROUND[:],
 				ground_grid = sim.build_ground_grid(FLAT_GROUND[:]),
 				surface_maps = FLAT_SURFACE_MAPS[:],
 				materials = slice.clone([]sim.Material{ground}),
 			},
+			nil,
 			""
 	}
 	level_error: loader.Load_Error
 	if is_gltf_level(stage) {
-		level, level_error = loader.load_gltf_level(stage, materials, bodies, STAGE_WETNESS[setup.tyre])
+		level, prop_handles, level_error = loader.load_gltf_level(stage, materials, bodies, STAGE_WETNESS[setup.tyre])
 	} else {
-		level, level_error = loader.load_level(fmt.tprintf("%s/stages/%s", setup.assets, stage), materials, bodies, STAGE_WETNESS[setup.tyre], .New)
+		level, prop_handles, level_error = loader.load_level(fmt.tprintf("%s/stages/%s", setup.assets, stage), materials, bodies, STAGE_WETNESS[setup.tyre], .New)
 	}
-	return level, level_error.problem
+	return level, prop_handles, level_error.problem
 }

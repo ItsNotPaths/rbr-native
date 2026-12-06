@@ -185,7 +185,7 @@ level_glb :: proc(breakage: Breakage) -> []u8 {
 a_gltf_level_reads_its_ground_props_and_road_in_the_sims_frame :: proc(test: ^testing.T) {
 	defer free_all(context.temp_allocator)
 	table, bodies := level_table()
-	level, error := loader.read_gltf_level(level_glb(.None), table, bodies, .Wet, "test", context.temp_allocator)
+	level, prop_handles, error := loader.read_gltf_level(level_glb(.None), table, bodies, .Wet, "test", context.temp_allocator)
 	testing.expect_value(test, error.problem, "")
 	if error.problem != "" do return
 
@@ -202,6 +202,7 @@ a_gltf_level_reads_its_ground_props_and_road_in_the_sims_frame :: proc(test: ^te
 
 	// the pig: at glTF (3, 0.5, -4), 2 m along its own x, which the quarter turn lays along the sim's y
 	testing.expect_value(test, len(level.props), 1)
+	testing.expect_value(test, len(prop_handles), len(level.props))
 	testing.expect_value(test, len(level.prop_shapes[0].hull.points), 8)
 	pig := level.props[0]
 	testing.expectf(test, linalg.distance(pig.rest.position, [3]f32{3, 4, 0.5}) < 1e-5, "pig at %v", pig.rest.position)
@@ -253,7 +254,7 @@ a_gltf_level_takes_the_wetness_it_is_asked :: proc(test: ^testing.T) {
 	defer free_all(context.temp_allocator)
 	table, bodies := level_table()
 	for friction, wetness in ([dataset.Wetness]f32{.Dry = 1, .Damp = 2, .Wet = 3}) {
-		level, error := loader.read_gltf_level(level_glb(.None), table, bodies, wetness, "test", context.temp_allocator)
+		level, _, error := loader.read_gltf_level(level_glb(.None), table, bodies, wetness, "test", context.temp_allocator)
 		testing.expect_value(test, error.problem, "")
 		if error.problem != "" do continue
 		testing.expect_value(test, level.materials[level.surface_maps[level.ground[0].maps[0]][0]].static_friction, friction)
@@ -288,7 +289,7 @@ a_broken_gltf_level_is_refused_naming_what_broke :: proc(test: ^testing.T) {
 	}
 	for breakage in Breakage {
 		if expected[breakage] == "" do continue
-		_, error := loader.read_gltf_level(level_glb(breakage), table, bodies, .Dry, "test", context.temp_allocator)
+		_, _, error := loader.read_gltf_level(level_glb(breakage), table, bodies, .Dry, "test", context.temp_allocator)
 		testing.expectf(test, strings.contains(error.problem, expected[breakage]), "%v: %q", breakage, error.problem)
 	}
 }
@@ -297,7 +298,7 @@ a_broken_gltf_level_is_refused_naming_what_broke :: proc(test: ^testing.T) {
 a_mirrored_gltf_node_keeps_its_ground_facing_up :: proc(test: ^testing.T) {
 	defer free_all(context.temp_allocator)
 	table, bodies := level_table()
-	level, error := loader.read_gltf_level(level_glb(.Mirrored_Ground), table, bodies, .Dry, "test", context.temp_allocator)
+	level, _, error := loader.read_gltf_level(level_glb(.Mirrored_Ground), table, bodies, .Dry, "test", context.temp_allocator)
 	testing.expect_value(test, error.problem, "")
 	if error.problem != "" do return
 	for triangle in level.ground[:2] do testing.expectf(test, sim.face_normal(triangle.corners).z > 0.99, "faces %v", sim.face_normal(triangle.corners))

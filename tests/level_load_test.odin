@@ -97,11 +97,12 @@ level_loads_the_asked_surfaces_and_route :: proc(test: ^testing.T) {
 	cone := dataset.Prop_Shape{name = "CONE", body = "TRAFFIC_CONE", solid = dataset.Solid_Part{"Gravel", cube}, placements = {{position = {30, 0, 0}, scale = 1, rotation = 1}}}
 	write_form(test, folder, "prop_collision.forms", dataset.Stage_Prop_Collision{{post, cone}})
 
-	level, error := loader.load_level(folder, materials, bodies, .Wet, .Worn)
+	level, prop_handles, error := loader.load_level(folder, materials, bodies, .Wet, .Worn)
 	testing.expect_value(test, error.problem, "")
 	testing.expect_value(test, len(level.materials), 5) // the post's Gravel and the cone's get their own, and a torn part's
 	if int(level.body_material) < len(level.materials) do testing.expect_value(test, level.materials[level.body_material].kind, sim.Surface_Kind.Tarmac)
 	testing.expect_value(test, len(level.props), 1)
+	testing.expect_value(test, len(prop_handles), len(level.props))
 	if len(level.props) == 1 do testing.expect_value(test, level.props[0].rest.position, [3]f32{30, 0, 0})
 	top, on_post := sim.ground_hit(level, {20.5, 0.5, 5}, {0, 0, -1}, 10)
 	testing.expect(test, on_post && abs(top.distance - 3) < 1e-4)
@@ -123,13 +124,13 @@ level_loads_the_asked_surfaces_and_route :: proc(test: ^testing.T) {
 	testing.expect(test, found)
 	testing.expect_value(test, hit.surfaces, [2]u8{1, 1}) // the wet worn maps name Snow
 
-	_, no_set := loader.load_level(folder, materials, bodies, .Damp, .New)
+	_, _, no_set := loader.load_level(folder, materials, bodies, .Damp, .New)
 	testing.expect(test, strings.contains(no_set.problem, "no Damp New"))
 	write_form(test, folder, "materials.forms", dataset.Material_Table{table.materials[:1]})
-	_, no_material := loader.load_level(folder, materials, bodies, .Wet, .Worn)
+	_, _, no_material := loader.load_level(folder, materials, bodies, .Wet, .Worn)
 	testing.expect(test, strings.contains(no_material.problem, "Snow is not in"))
 	write_form(test, folder, "materials.forms", dataset.Material_Table{table.materials[:2]})
-	_, no_body := loader.load_level(folder, materials, bodies, .Wet, .Worn)
+	_, _, no_body := loader.load_level(folder, materials, bodies, .Wet, .Worn)
 	testing.expect(test, strings.contains(no_body.problem, "no Tarmac_Fine_Clean_Dry"))
 }
 

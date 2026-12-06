@@ -8,6 +8,7 @@ import "core:slice"
 import "core:strings"
 import rl "vendor:raylib"
 import rlgl "vendor:raylib/rlgl"
+import dataset "../dataset"
 import "../import/gltf"
 import sim "../vendor/gravlparty/sim/rbr"
 
@@ -201,7 +202,7 @@ node_drive :: proc(name: string) -> Car_Node_Drive {
 }
 
 // The vehicle frame at the body's pose less the centre of gravity; opaque parts first, then glass.
-draw_car_model :: proc(model: ^Car_Model, drawing: ^Drawing, car: sim.Car, tyre: sim.Tyre, state: sim.Car_State, link: sim.World_Link) {
+draw_car_model :: proc(model: ^Car_Model, drawing: ^Drawing, car: sim.Car, placement: dataset.Car_Placement, tyre: sim.Tyre, state: sim.Car_State, link: sim.World_Link) {
 	update_dents(model, state.damage.dents)
 	set_brightness(drawing, CAR_BRIGHTNESS)
 	body := linalg.matrix4_translate(state.body.position) * linalg.matrix4_from_quaternion(state.body.orientation)
@@ -211,7 +212,7 @@ draw_car_model :: proc(model: ^Car_Model, drawing: ^Drawing, car: sim.Car, tyre:
 		poses[corner] = sim.wheel_pose(wheel.suspension, state.corners[corner], wheel.spring_damper.platform_height, tyre.hub_offset, wheel_state.travel, state.steering.rack, wheel_state.angle)
 	}
 	placing := Car_Placing{model, drawing, body, poses, state, car.hinges, car.mounts, link}
-	root := sim_to_screen(body * linalg.matrix4_translate(-car.centre_of_gravity))
+	root := sim_to_screen(body * linalg.matrix4_translate(-placement.centre_of_gravity))
 	slice.fill(model.placed, false)
 	place_car_node(&placing, model.root, root)
 	for &node, index in model.nodes {

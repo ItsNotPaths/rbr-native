@@ -35,7 +35,7 @@ built_xsara :: proc(test: ^testing.T) -> (car: ^sim.Car, tyre: sim.Tyre, built: 
 	car.engine.work = sim.build_work_table(car.engine.geometry)
 	nodes, model_problem := importer.read_car_model_nodes("game", "XSARA")
 	testing.expect_value(test, model_problem, "")
-	hull, hull_problem := importer.import_hull(nodes, car.centre_of_gravity, context.temp_allocator)
+	hull, hull_problem := importer.import_hull(nodes, importer.import_car_placement(files, &reader).centre_of_gravity, context.temp_allocator)
 	testing.expect_value(test, hull_problem, "")
 	car.hull = hull
 	importer.import_part_hulls(car, nodes, &reader)

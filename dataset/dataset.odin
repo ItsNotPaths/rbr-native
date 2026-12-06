@@ -3,6 +3,11 @@ package dataset
 
 import sim "../vendor/gravlparty/sim/rbr"
 
+// Beside the (car ...) form in each cars/<car>/<surface>.forms: where the host puts the car's model on the step's body.
+Car_Placement :: struct {
+	centre_of_gravity: [3]f32, // m, in the vehicle frame the files and the model share: the car frame's origin
+}
+
 // materials.forms: every surface the game defined, by the name the stages' surfaces.forms use.
 Material_Table :: struct {
 	materials: []Named_Material,
