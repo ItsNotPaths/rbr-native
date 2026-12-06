@@ -52,3 +52,8 @@ again), `game_folder`, `import.log`, `rbr.log` and the recorded drives in `drive
 
 - `physics.rbz`: plain zip. Per car `Physics/<car>/common.lsp`, surface `gravel|tarmac|snow.lsp`,
   `r_*.lsp` setup ranges and torque curve, `setups/d_*.lsp` default setups. S-expression text.
+
+## License
+
+GPLv3, see `LICENSE`. The binaries link Unicorn, which is GPLv2 only, so strictly the two licenses do not combine.
+We know.
