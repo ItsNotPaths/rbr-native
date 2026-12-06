@@ -1,5 +1,5 @@
 #!/bin/sh
-# Builds the vendored libraries and gravlparty's world, then rbr-import, rbr-levelgen, the game, drive-compare and drive-hash into
+# Builds the vendored libraries, the shaders and gravlparty's world, then rbr-import, rbr-levelgen, the game, drive-compare and drive-hash into
 # build/. Run download-deps.sh first (copy-gravlparty.sh for a gravlparty not yet pushed). On Windows it runs in Git Bash
 # with MSVC's environment set (vcvars64) and clang on the path.
 set -eu
@@ -59,8 +59,12 @@ MINGW* | MSYS* | CYGWIN*)
 	world_target=-Dtarget=x86_64-windows-msvc
 	linker=-linker:lld # the world's compiler_rt has weak memset and kin, which lld leaves to the C runtime
 	windowed=-subsystem:windows # no console beside the game; it logs to rbr.log
+	sdl_link="-extra-linker-flags:setupapi.lib winmm.lib imm32.lib version.lib ole32.lib oleaut32.lib gdi32.lib user32.lib shell32.lib advapi32.lib cfgmgr32.lib uuid.lib"
 	;;
-*) executable= compilers= world_target= linker= windowed= ;;
+*)
+	executable= compilers= world_target= linker= windowed=
+	sdl_link=-extra-linker-flags:-L$PWD/vendor/sdl3/build # vendor:sdl3 links system:SDL3, found here first
+	;;
 esac
 # One CPU for the world and the Odin code alike, the release's floor (odin's default, named so it cannot drift)
 world_flags="-Drelease $world_target -Dcpu=x86_64_v2"
@@ -70,12 +74,27 @@ vendor/forms/libforms/build.sh
 cmake -S vendor/unicorn -B vendor/unicorn/build -G Ninja -DCMAKE_BUILD_TYPE=Release -DUNICORN_ARCH=x86 \
 	-DUNICORN_BUILD_TESTS=OFF -DUNICORN_INSTALL=OFF -DBUILD_SHARED_LIBS=OFF $compilers >/dev/null
 ninja -C vendor/unicorn/build >/dev/null
+# SDL_GPU on Vulkan alone: no OpenGL, GLES or Direct3D in it
+# shellcheck disable=SC2086
+cmake -S vendor/sdl3 -B vendor/sdl3/build -G Ninja -DCMAKE_BUILD_TYPE=Release -DSDL_SHARED=OFF -DSDL_STATIC=ON -DSDL_TEST_LIBRARY=OFF \
+	-DSDL_EXAMPLES=OFF -DSDL_OPENGL=OFF -DSDL_OPENGLES=OFF -DSDL_DIRECTX=OFF $compilers >/dev/null
+ninja -C vendor/sdl3/build >/dev/null
+# vendor:sdl3 links SDL3.lib from Odin's own folder on Windows, the DLL's import library: the static one goes over it
+[ -z "$executable" ] || cp vendor/sdl3/build/SDL3-static.lib "$(cygpath -u "$(odin root)")/vendor/sdl3/SDL3.lib"
+# shellcheck disable=SC2086
+cmake -S vendor/glslang -B vendor/glslang/build -G Ninja -DCMAKE_BUILD_TYPE=Release -DENABLE_OPT=OFF -DGLSLANG_TESTS=OFF \
+	-DENABLE_HLSL=OFF -DBUILD_SHARED_LIBS=OFF $compilers >/dev/null
+ninja -C vendor/glslang/build glslang-standalone >/dev/null
 # shellcheck disable=SC2086
 (cd vendor/gravlparty/sim && zig build $world_flags)
-mkdir -p build
+mkdir -p build/shaders
+# the front end's shaders, SPIR-V, which it embeds
+for shader in src/front_end/shaders/*.vert src/front_end/shaders/*.frag; do
+	vendor/glslang/build/StandAlone/glslang$executable -V --quiet -o "build/shaders/$(basename "$shader").spv" "$shader"
+done
 odin build src/import_command -out:build/rbr-import$executable $odin_flags
 odin build src/test_ground -out:build/rbr-levelgen$executable $odin_flags
-odin build src/front_end -out:build/rbr$executable $odin_flags $windowed
+odin build src/front_end -out:build/rbr$executable $odin_flags $windowed $sdl_link
 odin build src/drive_compare -out:build/drive-compare$executable $odin_flags
 odin build tests/drive_hash -out:build/drive-hash$executable $odin_flags
 odin check src/host -no-entry-point -vet -strict-style

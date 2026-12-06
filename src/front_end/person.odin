@@ -5,7 +5,7 @@ import "core:math"
 import "core:math/linalg"
 import "core:os"
 import "core:slice"
-import rl "vendor:raylib"
+import sdl "vendor:sdl3"
 import "../gltf"
 import host "../host"
 
@@ -27,15 +27,17 @@ Driver_Controls :: struct {
 }
 
 // The people between the car's opaque parts and its glass, so the glass tints them.
-draw_car_with_people :: proc(car: ^Car_Model, people: ^[Seat]Maybe(Person_Model), drawing: ^Drawing, cockpit: bool, steering: Car_Steering, controls: Driver_Controls, driver: host.Passenger, seconds: f64) {
-	draw_car_model(car, drawing, cockpit, false)
-	draw_people(people, car, drawing, steering, controls, driver, seconds)
-	draw_car_model(car, drawing, cockpit, true)
+// cockpit: into the frame's cockpit pass, the car's interior; otherwise into the world, its outside.
+draw_car_with_people :: proc(car: ^Car_Model, people: ^[Seat]Maybe(Person_Model), frame: ^Frame, cockpit: bool, steering: Car_Steering, controls: Driver_Controls, driver: host.Passenger, seconds: f64) {
+	list := cockpit ? &frame.cockpit : &frame.world
+	draw_car_model(car, list, cockpit, false)
+	draw_people(people, car, frame, list, steering, controls, driver, seconds)
+	draw_car_model(car, list, cockpit, true)
 }
 
 // Each person who loaded, at their seat in the car, once the car's nodes are placed this frame. driver: the body the
 // car shakes; seconds: the clock the clips and the hand's moves play on.
-draw_people :: proc(people: ^[Seat]Maybe(Person_Model), car: ^Car_Model, drawing: ^Drawing, steering: Car_Steering, controls: Driver_Controls, driver: host.Passenger, seconds: f64) {
+draw_people :: proc(people: ^[Seat]Maybe(Person_Model), car: ^Car_Model, frame: ^Frame, list: ^Draw_List, steering: Car_Steering, controls: Driver_Controls, driver: host.Passenger, seconds: f64) {
 	for &held, seat in people {
 		person := (&held.?) or_continue
 		node := car.seats[seat].? or_continue
@@ -57,7 +59,7 @@ draw_people :: proc(people: ^[Seat]Maybe(Person_Model), car: ^Car_Model, drawing
 		case:
 			pose_person(person, car.worlds[node], 0)
 		}
-		draw_person(person, drawing)
+		draw_person(person, frame, list)
 	}
 }
 
@@ -143,7 +145,7 @@ ARM_NODES :: [2][4]string{{"B_upper arm R", "B_lower arm R", "B_hand rotation R"
 WHEEL_NODE :: "D_steeringwheel"
 
 // people/<name>.glb; false when it does not load.
-load_person_model :: proc(path: string, drawing: Drawing) -> (model: Person_Model, loaded: bool) {
+load_person_model :: proc(path: string, gpu: ^Gpu) -> (model: Person_Model, loaded: bool) {
 	data, read_error := os.read_entire_file_from_path(path, context.temp_allocator)
 	if read_error != nil {
 		log.warn("cannot read", path)
@@ -209,7 +211,8 @@ load_person_model :: proc(path: string, drawing: Drawing) -> (model: Person_Mode
 	}
 	if shake, found := find_shake(by_name); found do model.shake = shake
 
-	loading := Loading{"", make(map[string]rl.Texture2D), drawing.white, drawing.clear}
+	loading := Loading{"", make(map[string]^sdl.GPUTexture), gpu, begin_upload(gpu)}
+	defer end_upload(loading.upload)
 	items := make([dynamic]Draw_Item)
 	for primitive in parsed.meshes[mesh_index].primitives {
 		if primitive.attributes["POSITION"] != attributes["POSITION"] do continue // shares the skinned vertices
@@ -395,7 +398,7 @@ aimed_bone :: proc(old: matrix[4, 4]f32, start, end: [3]f32) -> matrix[4, 4]f32 
 }
 
 // The mesh follows the posed joints.
-draw_person :: proc(model: ^Person_Model, drawing: ^Drawing) {
+draw_person :: proc(model: ^Person_Model, frame: ^Frame, list: ^Draw_List) {
 	palette := make([]matrix[4, 4]f32, len(model.joints), context.temp_allocator)
 	for joint, slot in model.joints do palette[slot] = model.worlds[joint] * model.inverse_binds[slot]
 	skinned := make([][3]f32, len(model.rest), context.temp_allocator)
@@ -406,12 +409,8 @@ draw_person :: proc(model: ^Person_Model, drawing: ^Drawing) {
 			skinned[vertex] += weight * (palette[model.vertex_joints[vertex][slot]] * [4]f32{rest.x, rest.y, rest.z, 1}).xyz
 		}
 	}
-	for &item in model.items {
-		copy(([^][3]f32)(item.mesh.vertices)[:len(skinned)], skinned)
-		rl.UpdateMeshBuffer(item.mesh, 0, item.mesh.vertices, i32(len(skinned) * size_of([3]f32)), 0)
-	}
-	set_brightness(drawing, CAR_BRIGHTNESS)
-	for blended in ([2]bool{false, true}) do draw_items(drawing, model.items, as_raylib(linalg.MATRIX4F32_IDENTITY), blended)
+	for item in model.items do update_positions(frame, item.mesh, skinned)
+	for blended in ([2]bool{false, true}) do draw_items(list, model.items, 1, blended, CAR_BRIGHTNESS, .Back)
 }
 
 @(private = "file")

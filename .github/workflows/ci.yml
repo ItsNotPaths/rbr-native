@@ -19,15 +19,21 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: jdx/mise-action@v2
-      - name: raylib's system libraries
-        run: sudo apt-get update && sudo apt-get install -y libgl1-mesa-dev libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev
+      - name: the headers SDL builds against; it loads the libraries themselves at run time
+        run: |
+          sudo apt-get update && sudo apt-get install -y libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxi-dev \
+            libxfixes-dev libxss-dev libxtst-dev libxinerama-dev libxkbcommon-dev libwayland-dev wayland-protocols \
+            libdecor-0-dev libudev-dev libdbus-1-dev libasound2-dev libpulse-dev
       - run: ./download-deps.sh
       - run: ./build.sh --version "${{ inputs.version || 'dev' }}"
       - run: odin test tests -vet -strict-style -out:build/tests.bin
       - id: drive_hash
         run: echo "lines=$(build/drive-hash | paste -sd,)" >> "$GITHUB_OUTPUT"
-      - name: the libraries rbr needs and its glibc floor
-        run: ldd build/rbr && objdump -T build/rbr | grep -oE "GLIBC_[0-9.]+" | sort -Vu | tail -1
+      - name: the libraries rbr needs, none of them SDL's, and its glibc floor
+        run: |
+          ldd build/rbr
+          ! ldd build/rbr | grep -iE "sdl|x11|wayland|vulkan"
+          objdump -T build/rbr | grep -oE "GLIBC_[0-9.]+" | sort -Vu | tail -1
       - uses: actions/upload-artifact@v4
         with:
           name: rbr-linux-x86_64

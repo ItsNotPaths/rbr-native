@@ -7,9 +7,9 @@ import "core:math/linalg"
 import "core:os"
 import "core:slice"
 import "core:strings"
-import rl "vendor:raylib"
-import rlgl "vendor:raylib/rlgl"
+import sdl "vendor:sdl3"
 import "../dataset"
+import "../dds"
 import "../gltf"
 import "../dataset_loader"
 
@@ -23,21 +23,21 @@ STAGE_BRIGHTNESS :: 2.2
 
 // One primitive ready to draw: texture A, and B drawn over it by its alpha times the vertex alpha when there is one.
 Draw_Item :: struct {
-	mesh:       rl.Mesh,
-	textures:   [2]rl.Texture2D,
+	mesh:       Mesh,
+	textures:   [2]^sdl.GPUTexture,
 	two_layers: bool,
 	cutoff:     f32, // alpha below this is cut; 0 cuts nothing
 	blended:    bool,
 }
 
 Block_Models :: struct {
-	lod_centre: rl.Vector3,
+	lod_centre: [3]f32,
 	near, any, far, foliage, foliage_far: []Draw_Item,
 }
 
 Prop_Models :: struct {
 	items:     []Draw_Item,
-	transform: rl.Matrix,
+	transform: matrix[4, 4]f32,
 	handle:    u32, // the sim prop that moves it; a glb level's static nodes take theirs too, which none moves
 }
 
@@ -48,29 +48,6 @@ Stage_Models :: struct {
 	brightness: f32, // the vertex colours times this
 }
 
-// The shader every model draws with, and the textures that stand in for a missing one.
-Drawing :: struct {
-	shader:     rl.Shader,
-	material:   rl.Material,
-	cutoff:     i32, // uniform locations
-	layers:     i32,
-	brightness: i32,
-	blended:    i32,
-	white:      rl.Texture2D,
-	clear:      rl.Texture2D,
-	gl_clear:   proc "c" (mask: u32), // nil when the driver lacks it
-}
-
-GL_DEPTH_BUFFER_BIT :: 0x100
-
-// The depth buffer alone, after what is already drawn; raylib clears only colour and depth together.
-clear_depth :: proc(drawing: Drawing) -> bool {
-	if drawing.gl_clear == nil do return false
-	rlgl.DrawRenderBatchActive()
-	drawing.gl_clear(GL_DEPTH_BUFFER_BIT)
-	return true
-}
-
 @(private = "file")
 Stage_Index :: struct {
 	blocks: []struct {
@@ -79,31 +56,18 @@ Stage_Index :: struct {
 	},
 }
 
+// A model's files on their way to the GPU, each glb's in one upload.
 Loading :: struct {
 	folder:   string,
-	textures: map[string]rl.Texture2D,
-	white:    rl.Texture2D,
-	clear:    rl.Texture2D,
-}
-
-make_drawing :: proc() -> (drawing: Drawing) {
-	drawing.white = rl.LoadTextureFromImage(rl.GenImageColor(1, 1, rl.WHITE))
-	drawing.clear = rl.LoadTextureFromImage(rl.GenImageColor(1, 1, rl.BLANK))
-	drawing.shader = rl.LoadShaderFromMemory(VERTEX_SHADER, FRAGMENT_SHADER)
-	drawing.cutoff = rl.GetShaderLocation(drawing.shader, "cutoff")
-	drawing.layers = rl.GetShaderLocation(drawing.shader, "twoLayers")
-	drawing.brightness = rl.GetShaderLocation(drawing.shader, "brightness")
-	drawing.blended = rl.GetShaderLocation(drawing.shader, "blended")
-	drawing.material = rl.LoadMaterialDefault()
-	drawing.material.shader = drawing.shader
-	drawing.gl_clear = auto_cast rlgl.GetProcAddress("glClear")
-	return
+	textures: map[string]^sdl.GPUTexture, // by file, shared by the glbs
+	gpu:      ^Gpu,
+	upload:   Upload,
 }
 
 // stages/<stage>/: index.json, the blocks, world.glb and the props. A file that does not load is left out, said once.
-load_stage_models :: proc(stage_folder: string, drawing: Drawing) -> (models: Stage_Models) {
+load_stage_models :: proc(stage_folder: string, gpu: ^Gpu) -> (models: Stage_Models) {
 	// the folder outlives the scratch memory each block's loading frees
-	loading := Loading{strings.clone(stage_folder), make(map[string]rl.Texture2D), drawing.white, drawing.clear}
+	loading := Loading{strings.clone(stage_folder), make(map[string]^sdl.GPUTexture), gpu, {}}
 
 	// kept apart from the scratch memory each block's loading frees
 	index_text, index_error := os.read_entire_file_from_path(fmt.tprintf("%s/%s", stage_folder, "index.json"), context.allocator)
@@ -150,52 +114,41 @@ load_stage_models :: proc(stage_folder: string, drawing: Drawing) -> (models: St
 
 // Ground by distance, then props, foliage and last the water and other blended items.
 // moves: by handle, how far each prop the sim moved is from where the stage put it; lost: by handle, the props gone
-draw_stage_models :: proc(models: ^Stage_Models, drawing: ^Drawing, camera: rl.Camera3D, moves: map[u32]rl.Matrix, lost: map[u32]bool) {
-	set_brightness(drawing, models.brightness)
+draw_stage_models :: proc(models: ^Stage_Models, list: ^Draw_List, camera_position: [3]f32, moves: map[u32]matrix[4, 4]f32, lost: map[u32]bool) {
+	brightness := models.brightness
 	for block in models.blocks {
-		distance := linalg.distance(camera.position, block.lod_centre)
-		if distance < NEAR_DISTANCE do draw_items(drawing, block.near, rl.Matrix(1), false)
-		if distance > NEAR_DISTANCE - NEAR_OVERLAP do draw_items(drawing, block.far, rl.Matrix(1), false)
-		draw_items(drawing, block.any, rl.Matrix(1), false)
+		distance := linalg.distance(camera_position, block.lod_centre)
+		if distance < NEAR_DISTANCE do draw_items(list, block.near, 1, false, brightness, .Back)
+		if distance > NEAR_DISTANCE - NEAR_OVERLAP do draw_items(list, block.far, 1, false, brightness, .Back)
+		draw_items(list, block.any, 1, false, brightness, .Back)
 	}
-	draw_items(drawing, models.world, rl.Matrix(1), false)
+	draw_items(list, models.world, 1, false, brightness, .Back)
 	for prop in models.props {
 		if lost[prop.handle] do continue
 		move, moved := moves[prop.handle]
-		draw_items(drawing, prop.items, moved ? move * prop.transform : prop.transform, false)
+		draw_items(list, prop.items, moved ? move * prop.transform : prop.transform, false, brightness, .Back)
 	}
-	rlgl.DisableBackfaceCulling()
 	for block in models.blocks {
-		near := linalg.distance(camera.position, block.lod_centre) < FOLIAGE_DISTANCE
-		draw_items(drawing, near ? block.foliage : block.foliage_far, rl.Matrix(1), false)
+		near := linalg.distance(camera_position, block.lod_centre) < FOLIAGE_DISTANCE
+		draw_items(list, near ? block.foliage : block.foliage_far, 1, false, brightness, .None)
 	}
-	draw_items(drawing, models.world, rl.Matrix(1), true)
-	rlgl.EnableBackfaceCulling()
+	draw_items(list, models.world, 1, true, brightness, .None)
 }
 
-set_brightness :: proc(drawing: ^Drawing, brightness: f32) {
-	value := brightness
-	rl.SetShaderValue(drawing.shader, drawing.brightness, &value, .FLOAT)
-}
-
-draw_items :: proc(drawing: ^Drawing, items: []Draw_Item, transform: rl.Matrix, blended: bool) {
-	for &item in items {
+// The items that are blended, or those that are not, in the list's order.
+draw_items :: proc(list: ^Draw_List, items: []Draw_Item, transform: matrix[4, 4]f32, blended: bool, brightness: f32, cull: Cull) {
+	for item in items {
 		if item.blended != blended do continue
-		cutoff, layers, blending := item.cutoff, f32(item.two_layers ? 1 : 0), f32(item.blended ? 1 : 0)
-		rl.SetShaderValue(drawing.shader, drawing.cutoff, &cutoff, .FLOAT)
-		rl.SetShaderValue(drawing.shader, drawing.layers, &layers, .FLOAT)
-		rl.SetShaderValue(drawing.shader, drawing.blended, &blending, .FLOAT)
-		drawing.material.maps[int(rl.MaterialMapIndex.ALBEDO)].texture = item.textures[0]
-		drawing.material.maps[int(rl.MaterialMapIndex.METALNESS)].texture = item.textures[1]
-		rl.DrawMesh(item.mesh, drawing.material, transform)
+		material := Material{item.cutoff, item.two_layers ? 1 : 0, brightness, item.blended ? 1 : 0}
+		append(&list.draws, Draw{item.mesh, item.textures, material, transform, {cull, item.blended, true, false}})
 	}
 }
 
 // A level that is one standard glb: every node's mesh where the node puts it, by the node's index, which is a prop
 // node's sim prop's handle too, so a moved prop's mesh moves with it.
-load_level_models :: proc(glb_path: string, drawing: Drawing) -> (models: Stage_Models) {
+load_level_models :: proc(glb_path: string, gpu: ^Gpu) -> (models: Stage_Models) {
 	models.brightness = 1
-	loading := Loading{strings.clone(os.dir(glb_path)), make(map[string]rl.Texture2D), drawing.white, drawing.clear}
+	loading := Loading{strings.clone(os.dir(glb_path)), make(map[string]^sdl.GPUTexture), gpu, {}}
 	data, read_error := os.read_entire_file_from_path(glb_path, context.temp_allocator)
 	text, binary, split_error := gltf.split_glb(data)
 	parsed, parse_error := gltf.read_gltf(text, context.temp_allocator)
@@ -209,6 +162,8 @@ load_level_models :: proc(glb_path: string, drawing: Drawing) -> (models: Stage_
 	}
 	nodes := make([dynamic]Prop_Models)
 	stack := make([dynamic]Placed_Node, context.temp_allocator)
+	loading.upload = begin_upload(gpu)
+	defer end_upload(loading.upload)
 	for root in parsed.scenes[parsed.scene.? or_else 0].nodes do append(&stack, Placed_Node{root, 1})
 	// the loader refused any glb whose nodes loop or are out of range before the game draws it
 	for len(stack) > 0 {
@@ -223,7 +178,7 @@ load_level_models :: proc(glb_path: string, drawing: Drawing) -> (models: Stage_
 			item, ok := draw_item(&loading, parsed, binary, primitive, loading.folder)
 			if ok do append(&items, item)
 		}
-		append(&nodes, Prop_Models{items[:], as_raylib(world), u32(placed.node)})
+		append(&nodes, Prop_Models{items[:], world, u32(placed.node)})
 	}
 	models.props = nodes[:]
 	return
@@ -247,6 +202,8 @@ load_glb_parts :: proc(loading: ^Loading, file: string) -> map[string][]Draw_Ite
 	}
 	glb_folder := os.dir(path)
 	stack := slice.clone_to_dynamic(parsed.scenes[0].nodes, context.temp_allocator)
+	loading.upload = begin_upload(loading.gpu)
+	defer end_upload(loading.upload)
 	for len(stack) > 0 {
 		node := parsed.nodes[pop(&stack)]
 		if visibility, has := node.extensions.visibility.?; has && !visibility.visible do continue
@@ -266,63 +223,54 @@ load_glb_parts :: proc(loading: ^Loading, file: string) -> map[string][]Draw_Ite
 // vertex colours each triangle is shaded by its slope.
 draw_item :: proc(loading: ^Loading, parsed: gltf.Read_Gltf, binary: []u8, primitive: gltf.Read_Primitive, glb_folder: string) -> (item: Draw_Item, ok: bool) {
 	positions_bytes, count, position_error := gltf.accessor_bytes(parsed, binary, primitive.attributes["POSITION"] or_else -1, gltf.FLOAT, "VEC3")
-	if position_error != .None do return
-	indices_bytes: []u8
-	index_count := count
-	if indices_accessor, indexed := primitive.indices.?; indexed {
-		index_error: gltf.Read_Error
-		indices_bytes, index_count, index_error = gltf.accessor_bytes(parsed, binary, indices_accessor, gltf.UNSIGNED_SHORT, "SCALAR")
+	if position_error != .None || count == 0 do return
+	positions := slice.reinterpret([][3]f32, positions_bytes)
+	indices: []u32
+	indices_accessor, indexed := primitive.indices.?
+	if indexed {
+		indices_bytes, _, index_error := gltf.accessor_bytes(parsed, binary, indices_accessor, gltf.UNSIGNED_SHORT, "SCALAR")
 		if index_error != .None do return
+		indices = make([]u32, len(indices_bytes) / size_of(u16), context.temp_allocator)
+		for index, at in slice.reinterpret([]u16, indices_bytes) {
+			if int(index) >= count do return // past the vertices: the GPU would read outside the buffer
+			indices[at] = u32(index)
+		}
 	} else {
-		if count > int(max(u16)) + 1 || count % 3 != 0 do return
-		in_order := make([]u16, count, context.temp_allocator)
-		for &index, at in in_order do index = u16(at)
-		indices_bytes = slice.to_bytes(in_order)
+		if count % 3 != 0 do return
+		indices = make([]u32, count, context.temp_allocator)
+		for &index, at in indices do index = u32(at)
 	}
 
-	vertices := make([]f32, 3 * count)
-	for position, index in slice.reinterpret([][3]f32, positions_bytes) {
-		corner := position
-		vertices[3 * index], vertices[3 * index + 1], vertices[3 * index + 2] = corner.x, corner.y, corner.z
-	}
-	item.mesh = rl.Mesh {
-		vertexCount   = i32(count),
-		triangleCount = i32(index_count / 3),
-		vertices      = raw_data(vertices),
-		indices       = raw_data(slice.clone(slice.reinterpret([]u16, indices_bytes))),
-	}
-	colours := make([]u8, 4 * count)
-	slice.fill(colours, 255)
-	if colour_bytes, _, error := gltf.accessor_bytes(parsed, binary, primitive.attributes["COLOR_0"] or_else -1, gltf.UNSIGNED_BYTE, "VEC4"); error == .None {
-		copy(colours, colour_bytes)
+	looks := make([]Vertex_Look, count, context.temp_allocator)
+	for &look in looks do look.colour = 255
+	if colour_bytes, colour_count, error := gltf.accessor_bytes(parsed, binary, primitive.attributes["COLOR_0"] or_else -1, gltf.UNSIGNED_BYTE, "VEC4"); error == .None && colour_count == count {
+		for colour, vertex in slice.reinterpret([][4]u8, colour_bytes) do looks[vertex].colour = colour
 	} else if material_index, has_material := primitive.material.?; has_material {
 		base := parsed.materials[material_index].pbrMetallicRoughness.baseColorFactor.? or_else 1
-		_, indexed := primitive.indices.?
-		corners := slice.reinterpret([][3]f32, positions_bytes)
 		for vertex in 0 ..< count {
 			// glTF's up is y; shared corners of an indexed mesh take no slope
 			shade: f32 = 1
 			if !indexed {
 				first := vertex - vertex % 3
-				normal := linalg.normalize0(linalg.cross(corners[first + 1] - corners[first], corners[first + 2] - corners[first]))
+				normal := linalg.normalize0(linalg.cross(positions[first + 1] - positions[first], positions[first + 2] - positions[first]))
 				shade = 0.45 + 0.55 * abs(normal.y)
 			}
-			for channel in 0 ..< 3 do colours[4 * vertex + channel] = u8(255 * clamp(base[channel] * shade, 0, 1))
+			for channel in 0 ..< 3 do looks[vertex].colour[channel] = u8(255 * clamp(base[channel] * shade, 0, 1))
 		}
 	}
-	item.mesh.colors = raw_data(colours)
 
-	item.textures = {loading.white, loading.clear}
+	item.textures = {loading.gpu.white, loading.gpu.clear}
 	if material_index, has_material := primitive.material.?; has_material {
 		material := parsed.materials[material_index]
 		uv_sets := [2]Maybe(gltf.Read_Texture_Info){material.pbrMetallicRoughness.baseColorTexture, material.extras.rbr.blend_texture}
 		for info, layer in uv_sets {
 			use := info.? or_continue
-			uvs, _, error := gltf.accessor_bytes(parsed, binary, primitive.attributes[fmt.tprintf("TEXCOORD_%d", use.texCoord)] or_else -1, gltf.FLOAT, "VEC2")
-			if error != .None do continue
-			copied := slice.clone(slice.reinterpret([]f32, uvs))
-			if layer == 0 do item.mesh.texcoords = raw_data(copied)
-			else do item.mesh.texcoords2 = raw_data(copied)
+			uvs, uv_count, error := gltf.accessor_bytes(parsed, binary, primitive.attributes[fmt.tprintf("TEXCOORD_%d", use.texCoord)] or_else -1, gltf.FLOAT, "VEC2")
+			if error != .None || uv_count != count do continue
+			for uv, vertex in slice.reinterpret([][2]f32, uvs) {
+				if layer == 0 do looks[vertex].uv_a = uv
+				else do looks[vertex].uv_b = uv
+			}
 			item.textures[layer] = load_texture(loading, parsed, use.index, glb_folder)
 			item.two_layers ||= layer == 1
 		}
@@ -333,75 +281,45 @@ draw_item :: proc(loading: ^Loading, parsed: gltf.Read_Gltf, binary: []u8, primi
 			item.blended = true
 		}
 	}
-	// raylib wants a uv set for every mesh it draws with a texture
-	if item.mesh.texcoords == nil do item.mesh.texcoords = raw_data(make([]f32, 2 * count))
-	if item.mesh.texcoords2 == nil do item.mesh.texcoords2 = raw_data(make([]f32, 2 * count))
-	rl.UploadMesh(&item.mesh, false)
+	item.mesh = upload_mesh(loading.gpu, loading.upload, positions, looks, indices) or_return
 	return item, true
 }
 
-load_texture :: proc(loading: ^Loading, parsed: gltf.Read_Gltf, texture: int, glb_folder: string) -> rl.Texture2D {
-	if texture < 0 || texture >= len(parsed.textures) do return loading.white
+// The texture's DDS on the GPU, once per file; white when it will not load.
+load_texture :: proc(loading: ^Loading, parsed: gltf.Read_Gltf, texture: int, glb_folder: string) -> ^sdl.GPUTexture {
+	if texture < 0 || texture >= len(parsed.textures) do return loading.gpu.white
 	source := parsed.textures[texture].extensions.dds.? or_else {source = -1}
-	if source.source < 0 || source.source >= len(parsed.images) do return loading.white
+	if source.source < 0 || source.source >= len(parsed.images) do return loading.gpu.white
 	uri := parsed.images[source.source].uri
 	key := uri[strings.index(uri, "textures/"):] if strings.contains(uri, "textures/") else uri // the same file from blocks and props
-	path := fmt.tprintf("%s/%s", glb_folder, uri)
 	if loaded, found := loading.textures[key]; found do return loaded
-	loaded := rl.LoadTexture(strings.clone_to_cstring(path, context.temp_allocator))
-	if loaded.id == 0 do loaded = loading.white
-	if loaded.mipmaps > 1 do rl.SetTextureFilter(loaded, .ANISOTROPIC_4X)
+	loaded := loading.gpu.white
+	path := fmt.tprintf("%s/%s", glb_folder, uri)
+	if data, read_error := os.read_entire_file_from_path(path, context.temp_allocator); read_error == nil {
+		if image, read := dds.read(data); read {
+			if uploaded, uploaded_ok := upload_texture(loading.gpu, loading.upload, image); uploaded_ok do loaded = uploaded
+		}
+	}
+	if loaded == loading.gpu.white do log.warn("cannot load", path)
 	loading.textures[strings.clone(key)] = loaded
 	return loaded
 }
 
-// glTF's column major matrix as raylib's; the game draws in glTF's frame.
-screen_transform :: proc(columns: [16]f32) -> (transform: rl.Matrix) {
-	for column in 0 ..< 4 do for row in 0 ..< 4 do transform[row, column] = columns[4 * column + row]
-	return
+// glTF's column major matrix; the game draws in glTF's frame.
+screen_transform :: proc(columns: [16]f32) -> matrix[4, 4]f32 {
+	return transmute(matrix[4, 4]f32)columns
 }
 
-@(private = "file")
-VERTEX_SHADER: cstring : `#version 330
-in vec3 vertexPosition;
-in vec2 vertexTexCoord;
-in vec2 vertexTexCoord2;
-in vec4 vertexColor;
-uniform mat4 mvp;
-out vec2 uvA;
-out vec2 uvB;
-out vec4 colour;
-out float depth;
-void main() {
-	uvA = vertexTexCoord;
-	uvB = vertexTexCoord2;
-	colour = vertexColor;
-	gl_Position = mvp * vec4(vertexPosition, 1.0);
-	depth = gl_Position.w;
-}`
-
-@(private = "file")
-FRAGMENT_SHADER: cstring : `#version 330
-in vec2 uvA;
-in vec2 uvB;
-in vec4 colour;
-in float depth;
-uniform sampler2D texture0;
-uniform sampler2D texture1;
-uniform float cutoff;
-uniform float twoLayers;
-uniform float brightness;
-uniform float blended;
-out vec4 finalColor;
-const vec3 fogColour = vec3(0.59, 0.71, 0.82);
-void main() {
-	vec4 a = texture(texture0, uvA);
-	vec4 b = texture(texture1, uvB);
-	// two layers: vertex alpha weights B over A and the surface is solid; one layer: alpha is the surface's
-	vec3 rgb = mix(a.rgb, b.rgb, twoLayers * b.a * colour.a) * colour.rgb * brightness;
-	float alpha = twoLayers > 0.5 ? 1.0 : a.a * colour.a;
-	if (cutoff > 0.0 && alpha < cutoff) discard;
-	float fog = clamp((depth - 25.0) / 900.0, 0.0, 1.0);
-	// only a blended material lets its alpha through; others keep masks and the like in their textures' alpha
-	finalColor = vec4(mix(rgb, fogColour, fog), blended > 0.5 ? alpha : 1.0);
-}`
+// Triangles three vertices at a time in their colours, untextured.
+coloured_item :: proc(gpu: ^Gpu, positions: [][3]f32, colours: [][4]u8, blended: bool) -> (item: Draw_Item, ok: bool) {
+	looks := make([]Vertex_Look, len(positions), context.temp_allocator)
+	for colour, vertex in colours do looks[vertex].colour = colour
+	indices := make([]u32, len(positions), context.temp_allocator)
+	for &index, at in indices do index = u32(at)
+	upload := begin_upload(gpu)
+	item.mesh, ok = upload_mesh(gpu, upload, positions, looks, indices)
+	ok = end_upload(upload) && ok
+	item.textures = {gpu.white, gpu.white}
+	item.blended = blended
+	return
+}

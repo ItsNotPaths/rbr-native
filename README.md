@@ -22,7 +22,7 @@ Every package is under `src/`:
 - `scene/`: the frame scene types of `docs/scene.md`, the standard for assets, levels and drawing.
 - `host/`: the session, the fixed tick loop and the rules that answer the step; no window.
 - `install/`: the data folder, and the player's RBR folder imported into it on a worker thread, whole or not at all.
-- `front_end/`: `rbr`, the game: the install screen, then driving, on host/ and raylib.
+- `front_end/`: `rbr`, the game: the install screen, then driving, on host/ and SDL3's GPU API over Vulkan, SDL linked in.
 - `drive_compare/`: `drive-compare record|compare <out>`, scripted drives recorded and compared after a change to
   the step.
 
@@ -31,9 +31,9 @@ Every package is under `src/`:
 Tools from `mise.toml` (Odin, Zig, cmake, ninja), plus git and a C compiler.
 
 ```
-./download-deps.sh     # vendor/: forms, Unicorn 2.1.4 trimmed to x86, and gravlparty's world and RBR's step at their pins
+./download-deps.sh     # vendor/: forms, Unicorn 2.1.4 trimmed to x86, SDL 3.4.2, glslang, and gravlparty's world and RBR's step at their pins
 ./copy-gravlparty.sh   # or vendor/gravlparty from ../gravlparty at its last commit, between pushes
-./build.sh [--version <tag>]   # the vendored libraries, then build/rbr-import, build/rbr-levelgen, build/rbr, build/drive-compare
+./build.sh [--version <tag>]   # the vendored libraries and shaders, then build/rbr-import, build/rbr-levelgen, build/rbr, build/drive-compare
                        # and build/drive-hash, all for one CPU (x86-64-v2)
 odin test tests -vet -strict-style -out:build/tests.bin   # some tests read the game from game/
 build/drive-hash       # a scripted drive of gravlparty's made-up cars, its hash a second; CI compares Linux and Windows

@@ -3,7 +3,6 @@ package front_end
 import "core:fmt"
 import "core:math"
 import "core:time"
-import rl "vendor:raylib"
 import sim "../../vendor/gravlparty/sim/rbr"
 
 // Frame timing for the last few seconds, to see when the sim's clock leaves the wall clock.
@@ -13,7 +12,7 @@ HITCH_TIME :: 0.025 // s, a longer frame is printed on its own
 GRAPH_SCALE :: 4 // px per ms
 
 Frame_Timing :: struct {
-	frame_time: f32, // s raylib measured and handed to the sim
+	frame_time: f32, // s measured since the last frame and handed to the sim
 	sim_time:   f32, // s the sim stepped
 	step_cost:  f32, // s of wall time inside sim.step
 	draw_cost:  f32, // s of wall time building the frame, before the swap and the frame wait
@@ -76,22 +75,23 @@ print_summary :: proc(summary: Timing_Summary) {
 }
 
 // Summary text, and a graph of frame time (grey) against sim time stepped (blue), newest on the right.
-draw_diagnostics :: proc(diagnostics: ^Diagnostics) {
+draw_diagnostics :: proc(diagnostics: ^Diagnostics, gpu: ^Gpu) {
 	summary := summarize(diagnostics, HISTORY_LENGTH)
-	left, bottom := i32(20), rl.GetScreenHeight() - 20
-	height := i32(30 * GRAPH_SCALE)
-	rl.DrawRectangle(left, bottom - height, 2 * HISTORY_LENGTH, height, {255, 255, 255, 160})
+	left, bottom := f32(20), screen_size(gpu).y - 20
+	height := f32(30 * GRAPH_SCALE)
+	draw_rectangle(gpu, left, bottom - height, 2 * HISTORY_LENGTH, height, {255, 255, 255, 160})
 	for back in 1 ..= diagnostics.filled {
 		timing := diagnostics.history[(diagnostics.next - back + HISTORY_LENGTH) % HISTORY_LENGTH]
-		x := left + 2 * i32(HISTORY_LENGTH - back)
-		rl.DrawRectangle(x, bottom - graph_height(timing.frame_time), 2, graph_height(timing.frame_time), rl.GRAY)
-		rl.DrawRectangle(x, bottom - graph_height(timing.sim_time), 2, 2, rl.BLUE)
+		x := left + 2 * f32(HISTORY_LENGTH - back)
+		draw_rectangle(gpu, x, bottom - graph_height(timing.frame_time), 2, graph_height(timing.frame_time), GREY)
+		draw_rectangle(gpu, x, bottom - graph_height(timing.sim_time), 2, 2, {0, 121, 241, 255})
 	}
 	for mark in ([]f32{sim.STEP_TIME, 2 * sim.STEP_TIME, 1.0 / 120, 1.0 / 60}) {
-		rl.DrawLine(left, bottom - graph_height(mark), left + 2 * HISTORY_LENGTH, bottom - graph_height(mark), {200, 0, 0, 120})
+		draw_line_2d(gpu, {left, bottom - graph_height(mark)}, {left + 2 * HISTORY_LENGTH, bottom - graph_height(mark)}, {200, 0, 0, 120})
 	}
-	text := fmt.ctprintf("%d fps   frame %.1f-%.1f ms   steps %d-%d   sim %.3f of wall   step up to %.1f ms   draw up to %.1f ms   lines: 7, 8.3, 14, 16.7 ms", rl.GetFPS(), 1000 * summary.frame_shortest, 1000 * summary.frame_longest, summary.steps_fewest, summary.steps_most, summary.sim_total / max(summary.wall_total, 1e-6), 1000 * summary.step_cost_longest, 1000 * summary.draw_cost_longest)
-	rl.DrawText(text, left, bottom - height - 22, 18, rl.BLACK)
+	fps := f32(summary.frames) / max(summary.wall_total, 1e-6)
+	text := fmt.ctprintf("%.0f fps   frame %.1f-%.1f ms   steps %d-%d   sim %.3f of wall   step up to %.1f ms   draw up to %.1f ms   lines: 7, 8.3, 14, 16.7 ms", fps, 1000 * summary.frame_shortest, 1000 * summary.frame_longest, summary.steps_fewest, summary.steps_most, summary.sim_total / max(summary.wall_total, 1e-6), 1000 * summary.step_cost_longest, 1000 * summary.draw_cost_longest)
+	draw_text(gpu, text, left, bottom - height - 22, 18, BLACK)
 }
 
 seconds_since :: proc(start: time.Tick) -> f32 {
@@ -104,6 +104,6 @@ step_count :: proc(timing: Frame_Timing) -> int {
 }
 
 @(private = "file")
-graph_height :: proc(seconds: f32) -> i32 {
-	return i32(min(1000 * seconds * GRAPH_SCALE, 30 * GRAPH_SCALE))
+graph_height :: proc(seconds: f32) -> f32 {
+	return min(1000 * seconds * GRAPH_SCALE, 30 * GRAPH_SCALE)
 }

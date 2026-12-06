@@ -8,7 +8,7 @@ It has three parts:
 3. **Frame scene**: what a presenter sends to a renderer each frame. Plain data, the whole scene every time.
 
 The renderer keeps no game state: only loaded assets, and the last two scenes for blending. The same
-frame scene drives the native host (openwavu, the raylib demo) and the web host (three.js).
+frame scene drives the native host (openwavu, rbr) and the web host (three.js).
 
 ## 1. Asset files
 

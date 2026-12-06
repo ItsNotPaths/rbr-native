@@ -7,8 +7,7 @@ import "core:math/linalg"
 import "core:os"
 import "core:slice"
 import "core:strings"
-import rl "vendor:raylib"
-import rlgl "vendor:raylib/rlgl"
+import sdl "vendor:sdl3"
 import dataset "../dataset"
 import "../gltf"
 import sim "../../vendor/gravlparty/sim/rbr"
@@ -145,7 +144,7 @@ LEVER_NODES := [Lever]string {
 }
 
 // cars/<car>/model.glb with the surface's wheel set shown; false when it does not load.
-load_car_model :: proc(path, surface: string, drawing: Drawing) -> (model: Car_Model, loaded: bool) {
+load_car_model :: proc(path, surface: string, gpu: ^Gpu) -> (model: Car_Model, loaded: bool) {
 	data, read_error := os.read_entire_file_from_path(path, context.temp_allocator)
 	if read_error != nil {
 		log.warn("cannot read", path)
@@ -157,7 +156,8 @@ load_car_model :: proc(path, surface: string, drawing: Drawing) -> (model: Car_M
 		log.warn("cannot read", path, split_error, parse_error)
 		return
 	}
-	loading := Loading{"", make(map[string]rl.Texture2D), drawing.white, drawing.clear}
+	loading := Loading{"", make(map[string]^sdl.GPUTexture), gpu, begin_upload(gpu)}
+	defer end_upload(loading.upload)
 	glb_folder := os.dir(path)
 	model.root = parsed.scenes[0].nodes[0]
 	model.nodes = make([]Car_Model_Node, len(parsed.nodes))
@@ -246,19 +246,18 @@ read_dent :: proc(parsed: gltf.Read_Gltf, binary: []u8, primitive: gltf.Read_Pri
 
 // Rewrites the dented vertices when the dents change, as the game did: a vertex moves by min(1, the sum of its zones'
 // shares times their dents) of its full move.
-update_dents :: proc(model: ^Car_Model, dents: [256]f32) {
+update_dents :: proc(model: ^Car_Model, dents: [256]f32, frame: ^Frame) {
 	if model.applied == dents do return
 	model.applied = dents
 	for &node in model.nodes {
 		for dent in node.dents {
-			mesh := node.items[dent.item].mesh
-			positions := ([^][3]f32)(mesh.vertices)[:len(dent.rest)]
+			positions := make([][3]f32, len(dent.rest), context.temp_allocator)
 			for rest, vertex in dent.rest {
 				amount: f32
 				for slot in 0 ..< 4 do amount += dent.weights[vertex][slot] * dents[dent.zones[vertex][slot]]
 				positions[vertex] = rest + dent.moves[vertex] * min(amount, 1)
 			}
-			rl.UpdateMeshBuffer(mesh, 0, mesh.vertices, i32(len(dent.rest) * size_of([3]f32)), 0)
+			update_positions(frame, node.items[dent.item].mesh, positions)
 		}
 	}
 }
@@ -277,9 +276,9 @@ node_drive :: proc(name: string) -> Car_Node_Drive {
 }
 
 // This frame's node transforms, dents and wipers: the vehicle frame at the body's pose less the centre of gravity.
-pose_car_model :: proc(model: ^Car_Model, seat: ^sim.Car_Seat, placement: dataset.Car_Placement, dents: [256]f32, link: sim.World_Link, wipers_running: bool, frame_time: f32) {
+pose_car_model :: proc(model: ^Car_Model, frame: ^Frame, seat: ^sim.Car_Seat, placement: dataset.Car_Placement, dents: [256]f32, link: sim.World_Link, wipers_running: bool, frame_time: f32) {
 	car, state := seat.car, seat.state
-	update_dents(model, dents)
+	update_dents(model, dents, frame)
 	advance_wipers(model, wipers_running, frame_time)
 	body := linalg.matrix4_translate(state.body.position) * linalg.matrix4_from_quaternion(state.body.orientation)
 	poses: [sim.Corner]sim.Wheel_Pose
@@ -313,16 +312,12 @@ wiper_share :: proc(time: f32) -> f32 {
 }
 
 // The posed car's opaque parts or its glass: the cockpit draws the interior meshes, every other view the rest.
-draw_car_model :: proc(model: ^Car_Model, drawing: ^Drawing, cockpit, blended: bool) {
-	set_brightness(drawing, CAR_BRIGHTNESS)
+draw_car_model :: proc(model: ^Car_Model, list: ^Draw_List, cockpit, blended: bool) {
 	for node, index in model.nodes {
 		if !model.placed[index] || len(node.items) == 0 || node.interior != cockpit do continue
 		world := model.worlds[index]
-		// glTF turns a mirroring node's faces round; raylib does not
-		mirrored := linalg.determinant(world) < 0
-		if mirrored do rlgl.SetCullFace(.FRONT)
-		draw_items(drawing, node.items, as_raylib(world), blended)
-		if mirrored do rlgl.SetCullFace(.BACK)
+		// glTF turns a mirroring node's faces round; the GPU does not
+		draw_items(list, node.items, world, blended, CAR_BRIGHTNESS, linalg.determinant(world) < 0 ? .Front : .Back)
 	}
 }
 
@@ -445,9 +440,4 @@ sim_to_screen :: proc(transform: matrix[4, 4]f32) -> matrix[4, 4]f32 {
 		0, 0, 0, 1,
 	}
 	return axes * transform * linalg.transpose(axes)
-}
-
-as_raylib :: proc(transform: matrix[4, 4]f32) -> (result: rl.Matrix) {
-	for row in 0 ..< 4 do for column in 0 ..< 4 do result[row, column] = transform[row, column]
-	return
 }

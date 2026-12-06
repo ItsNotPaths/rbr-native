@@ -2,7 +2,7 @@
 package unicorn
 
 when ODIN_OS == .Windows {
-	// Unicorn builds against the DLL C runtime, as raylib's library does; the static one stays out. It commits its
+	// Unicorn builds against the DLL C runtime, as SDL's static library does; the static one stays out. It commits its
 	// code buffer from a vectored exception handler: a handler added before it must pass access violations on.
 	@(extra_linker_flags = "/NODEFAULTLIB:libcmt")
 	foreign import library {"../../vendor/unicorn/build/unicorn.lib", "system:msvcrt.lib", "system:ucrt.lib", "system:vcruntime.lib"}

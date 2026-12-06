@@ -6,11 +6,14 @@ set -eu
 cd "$(dirname "$0")"
 
 # vendor/<name>  repo  commit  [paths]
+# sdl3: release-3.4.2, the SDL3.dll Odin ships for Windows; built static for Linux. glslang: 16.5.0, the shader compiler
 # gravlparty: its world and RBR's step; sim/src whole until the world builds on its own (its ws.md, Workstream S)
 pins='
 forms  https://github.com/cornucopia-desktop/forms  b1983e2ec336d366dd36f187c1a932183317241a
 unicorn  https://github.com/unicorn-engine/unicorn  8028ec436f2d9376525352dd38ed9ed6b9f6be10
 gravlparty  https://github.com/ItsNotPaths/gravlparty  8d7674312e70a4a406f9ed28a1cf9212c3a716b4  sim/build.zig sim/src sim/data sim/rbr sim/libm sim/tests/rbr
+sdl3  https://github.com/libsdl-org/SDL  683181b47cfabd293e3ea409f838915b8297a4fd
+glslang  https://github.com/KhronosGroup/glslang  a8d28bd082bff18ffbe80996e922b012f915cf07
 '
 
 # unicorn 2.1.4 keeps only x86: the other targets go, each keeping the one header uc.c includes
