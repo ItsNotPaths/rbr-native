@@ -7,6 +7,7 @@ import "core:os"
 import "core:slice"
 import rl "vendor:raylib"
 import "../gltf"
+import host "../host"
 
 PERSON_FILES := [Seat]string {
 	.Driver   = "driver",
@@ -20,15 +21,15 @@ Car_Steering :: struct {
 }
 
 // The people between the car's opaque parts and its glass, so the glass tints them.
-draw_car_with_people :: proc(car: ^Car_Model, people: ^[Seat]Maybe(Person_Model), drawing: ^Drawing, cockpit: bool, steering: Car_Steering, seconds: f64) {
+draw_car_with_people :: proc(car: ^Car_Model, people: ^[Seat]Maybe(Person_Model), drawing: ^Drawing, cockpit: bool, steering: Car_Steering, driver: host.Passenger, seconds: f64) {
 	draw_car_model(car, drawing, cockpit, false)
-	draw_people(people, car, drawing, steering, seconds)
+	draw_people(people, car, drawing, steering, driver, seconds)
 	draw_car_model(car, drawing, cockpit, true)
 }
 
-// Each person who loaded, at their seat in the car, once the car's nodes are placed this frame. seconds: the clock a
-// looping clip plays on.
-draw_people :: proc(people: ^[Seat]Maybe(Person_Model), car: ^Car_Model, drawing: ^Drawing, steering: Car_Steering, seconds: f64) {
+// Each person who loaded, at their seat in the car, once the car's nodes are placed this frame. driver: the body the
+// car shakes; seconds: the clock a looping clip plays on.
+draw_people :: proc(people: ^[Seat]Maybe(Person_Model), car: ^Car_Model, drawing: ^Drawing, steering: Car_Steering, driver: host.Passenger, seconds: f64) {
 	for &held, seat in people {
 		person := (&held.?) or_continue
 		node := car.seats[seat].? or_continue
@@ -37,6 +38,7 @@ draw_people :: proc(people: ^[Seat]Maybe(Person_Model), car: ^Car_Model, drawing
 		case Steering_Clip:
 			turn := clamp(steering.turn, -1, 1)
 			pose_person(person, car.worlds[node], clip.straight_time * (turn + 1))
+			if shake, has_shake := person.shake.?; has_shake do shake_person(person, shake, driver, car.worlds[car.root])
 			wheel, has_wheel := car.steering_wheel.?
 			grip, has_grip := person.grip.?
 			if has_wheel && has_grip && car.placed[wheel] do hold_wheel(person, grip, car.worlds[wheel], car.worlds[car.root], turn * (steering.lock - clip.lock))
@@ -58,6 +60,7 @@ Person_Model :: struct {
 	tracks:        []Person_Track,
 	clip:          Person_Clip,
 	grip:          Maybe(Person_Grip), // none: the file lacks an arm's nodes
+	shake:         Maybe(Person_Shake), // none: the file lacks one of its nodes
 	worlds:        []matrix[4, 4]f32, // this frame's, screen frame
 	joints:        []int, // the skin's joints, as nodes
 	inverse_binds: []matrix[4, 4]f32,
@@ -114,6 +117,15 @@ Person_Arm :: struct {
 	upper_length:              f32, // m
 	lower_length:              f32,
 }
+
+// The bones the car's shake leans, and the hands it leaves in place.
+Person_Shake :: struct {
+	spine, head: int,
+	hands:       [2]int,
+}
+
+SHAKE_NODES :: [4]string{"B_spine01", "B_head", "B_hand R", "B_hand L"}
+MOST_LEAN :: 0.2 // m per car axis of the body's offset that leans a bone; 0.2 tips it about 11 degrees
 
 ARM_NODES :: [2][4]string{{"B_upper arm R", "B_lower arm R", "B_hand rotation R", "B_hand R"}, {"B_upper arm L", "B_lower arm L", "B_hand rotation L", "B_hand L"}}
 WHEEL_NODE :: "D_steeringwheel"
@@ -180,6 +192,7 @@ load_person_model :: proc(path: string, drawing: Drawing) -> (model: Person_Mode
 		if steering && has_lock && lock > 0 do model.clip = Steering_Clip{straight_time, lock}
 	}
 	if grip, found := find_grip(&model, by_name); found do model.grip = grip
+	if shake, found := find_shake(by_name); found do model.shake = shake
 
 	loading := Loading{"", make(map[string]rl.Texture2D), drawing.white, drawing.clear}
 	items := make([dynamic]Draw_Item)
@@ -243,6 +256,13 @@ find_grip :: proc(model: ^Person_Model, by_name: map[string]int) -> (grip: Perso
 	return grip, true
 }
 
+@(private = "file")
+find_shake :: proc(by_name: map[string]int) -> (shake: Person_Shake, found: bool) {
+	nodes: [len(SHAKE_NODES)]int
+	for name, slot in SHAKE_NODES do nodes[slot] = by_name[name] or_return
+	return {nodes[0], nodes[1], {nodes[2], nodes[3]}}, true
+}
+
 // The clip at time over each node's own transform, under place, a screen frame transform.
 pose_person :: proc(model: ^Person_Model, place: matrix[4, 4]f32, time: f32) {
 	copy(model.posed, model.rests)
@@ -284,6 +304,29 @@ place_person_node :: proc(model: ^Person_Model, index: int, parent: matrix[4, 4]
 	rest := model.posed[index]
 	model.worlds[index] = parent * linalg.matrix4_translate(rest.translation) * linalg.matrix4_from_quaternion(rest.rotation) * linalg.matrix4_scale(rest.scale)
 	for child in model.children[index] do place_person_node(model, child, model.worlds[index], depth + 1)
+}
+
+// The driver's body in the car, on the clip's pose: the spine leans toward the torso's offset and the head toward the
+// head's; the hands stay where the clip put them, for the arms to reach.
+@(private = "file")
+shake_person :: proc(model: ^Person_Model, shake: Person_Shake, driver: host.Passenger, car_root: matrix[4, 4]f32) {
+	hands := [2]matrix[4, 4]f32{model.worlds[shake.hands[0]], model.worlds[shake.hands[1]]}
+	car_turn := linalg.matrix3_from_matrix4(car_root)
+	lean_bone(model, shake.spine, car_turn * screen(linalg.clamp(driver.torso_position, -MOST_LEAN, MOST_LEAN)))
+	lean_bone(model, shake.head, car_turn * screen(linalg.clamp(driver.head_position, -MOST_LEAN, MOST_LEAN)))
+	for hand, side in shake.hands {
+		model.worlds[hand] = hands[side]
+		for child in model.children[hand] do place_person_node(model, child, hands[side], 0)
+	}
+}
+
+// The bone's x pushed by lean, screen frame, its children carried.
+@(private = "file")
+lean_bone :: proc(model: ^Person_Model, bone: int, lean: [3]f32) {
+	world := model.worlds[bone]
+	start := world[3].xyz
+	model.worlds[bone] = aimed_bone(world, start, start + linalg.normalize(world[0].xyz) + lean)
+	for child in model.children[bone] do place_person_node(model, child, model.worlds[bone], 0)
 }
 
 // The hands where the clip holds its own wheel, moved onto the car's and turned about its axis by what the car's wheel
