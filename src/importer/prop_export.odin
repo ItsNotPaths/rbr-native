@@ -18,6 +18,7 @@ PROP_KIND_BODIES := [?]string {
 FIXED_PROP_BODY :: "GENERIC"
 RESET_SURFACE :: 200 // a soft volume of this surface asks for a respawn: the spectator areas
 // the original's push and drag, the same for every soft volume; its spheres never pushed
+// (hole bush-solid :tags (level physics) :sev wrong-behavior) bushes drive as near solid (user, 2026-12-06): find whether their solid part, this push or the world's soft volume does it
 SOFT_BOX_PUSH :: 5000 // N at full weight
 SOFT_DRAG :: 50 // N per m/s
 

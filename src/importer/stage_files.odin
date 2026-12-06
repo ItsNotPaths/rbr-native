@@ -97,6 +97,7 @@ read_triangle :: proc(data: []u8, at, vertices, vertex_count: int) -> (triangle:
 
 // The quads the root chunk's 2D tree lists, by their first point. The points run in a strip, so a quad's corners
 // are four points from its first, not every fourth point. A stage without walls gives none.
+// (hole bounds-vertical-walls :tags (level asset) :sev wrong-behavior) drop the flat quads, keep the vertical ones and export them as very tall walls (user, 2026-12-06); the front end draws them only when asked
 read_brake_walls :: proc(data: []u8, allocator := context.allocator) -> ([]sim.Bounds_Quad, Read_Error) {
 	if !is_ground_file(data) do return nil, .Bad_Layout
 	root := int(word32(data, 4))
