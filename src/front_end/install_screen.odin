@@ -29,6 +29,7 @@ install_screen :: proc(gpu: ^Gpu, input: ^Input, data_folder: string) -> bool {
 		job = install.start_import(kept, data_folder)
 	}
 	for read_input(input) {
+		if key_pressed(input, .ESCAPE) do break
 		if dropped, has_dropped := input.dropped.?; job == nil && has_dropped {
 			folder := install.game_folder_of(dropped)
 			if install.is_game_folder(folder) {

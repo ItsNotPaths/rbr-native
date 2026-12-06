@@ -8,7 +8,7 @@ KEY_COUNT :: 512 // SDL's scancodes
 PAD_BUTTON_COUNT :: 32
 
 Input :: struct {
-	closing:      bool, // the window's close button, or Escape
+	closing:      bool, // the window's close button
 	frame_time:   f32, // s since the last read
 	keys_down:    [^]bool, // SDL's, by scancode
 	keys_pressed: [KEY_COUNT]bool, // went down this frame
@@ -37,7 +37,6 @@ read_input :: proc(input: ^Input) -> bool {
 		case .KEY_DOWN:
 			if event.key.repeat || int(event.key.scancode) >= KEY_COUNT do break
 			input.keys_pressed[event.key.scancode] = true
-			if event.key.scancode == .ESCAPE do input.closing = true
 		case .MOUSE_MOTION:
 			input.mouse_turn += {event.motion.xrel, event.motion.yrel}
 		case .GAMEPAD_ADDED:

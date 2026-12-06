@@ -102,6 +102,9 @@ Gpu :: struct {
 	line_positions:        ^sdl.GPUBuffer,
 	line_colours:          ^sdl.GPUBuffer, // as Vertex_Look
 	line_capacity:         int, // vertices
+	loaded_buffers:        [dynamic]^sdl.GPUBuffer, // every upload's until release_loaded
+	loaded_textures:       [dynamic]^sdl.GPUTexture,
+	text_sizes:            map[int]Text_Size, // by pixel height, baked on first use
 }
 
 // The window, its Vulkan device and the 2D renderer on it; the problem when there is none.
@@ -123,12 +126,16 @@ open_gpu :: proc(title: cstring, width, height: i32) -> (gpu: Gpu, problem: stri
 	gpu.sampler = sdl.CreateGPUSampler(gpu.device, {min_filter = .LINEAR, mag_filter = .LINEAR, mipmap_mode = .LINEAR, address_mode_u = .REPEAT, address_mode_v = .REPEAT, address_mode_w = .REPEAT, max_lod = 1000, max_anisotropy = ANISOTROPY, enable_anisotropy = true})
 	if gpu.vertex_shader == nil || gpu.fragment_shader == nil || gpu.sampler == nil do return {}, string(sdl.GetError())
 	gpu.pipelines = make(map[Pipeline_Key]^sdl.GPUGraphicsPipeline)
+	gpu.loaded_buffers = make([dynamic]^sdl.GPUBuffer) // made here, so a drive's arena never holds them
+	gpu.loaded_textures = make([dynamic]^sdl.GPUTexture)
+	gpu.text_sizes = make(map[int]Text_Size)
 	upload := begin_upload(&gpu)
-	white, clear := [4]u8{255, 255, 255, 255}, [4]u8{0, 0, 0, 0}
+	white_pixel, clear_pixel := [4]u8{255, 255, 255, 255}, [4]u8{0, 0, 0, 0}
 	white_ok, clear_ok: bool
-	gpu.white, white_ok = upload_texture(&gpu, upload, one_pixel(white[:]))
-	gpu.clear, clear_ok = upload_texture(&gpu, upload, one_pixel(clear[:]))
+	gpu.white, white_ok = upload_texture(&gpu, upload, one_pixel(white_pixel[:]))
+	gpu.clear, clear_ok = upload_texture(&gpu, upload, one_pixel(clear_pixel[:]))
 	if !end_upload(upload) || !white_ok || !clear_ok do return {}, string(sdl.GetError())
+	clear(&gpu.loaded_textures) // white and clear live as long as the device
 	return gpu, ""
 }
 
@@ -182,17 +189,16 @@ upload_mesh :: proc(gpu: ^Gpu, upload: Upload, positions: [][3]f32, looks: []Ver
 	mesh.positions = upload_buffer(gpu, upload, {.VERTEX}, slice.to_bytes(positions))
 	mesh.looks = upload_buffer(gpu, upload, {.VERTEX}, slice.to_bytes(looks))
 	mesh.indices = upload_buffer(gpu, upload, {.INDEX}, slice.to_bytes(indices))
-	if mesh.positions == nil || mesh.looks == nil || mesh.indices == nil {
-		release_mesh(gpu, mesh)
-		return {}, false
-	}
+	if mesh.positions == nil || mesh.looks == nil || mesh.indices == nil do return {}, false // the made ones go with release_loaded
 	return mesh, true
 }
 
-release_mesh :: proc(gpu: ^Gpu, mesh: Mesh) {
-	if mesh.positions != nil do sdl.ReleaseGPUBuffer(gpu.device, mesh.positions)
-	if mesh.looks != nil do sdl.ReleaseGPUBuffer(gpu.device, mesh.looks)
-	if mesh.indices != nil do sdl.ReleaseGPUBuffer(gpu.device, mesh.indices)
+// Every buffer and texture uploaded since the last call: a drive's, when it ends.
+release_loaded :: proc(gpu: ^Gpu) {
+	for buffer in gpu.loaded_buffers do sdl.ReleaseGPUBuffer(gpu.device, buffer)
+	for texture in gpu.loaded_textures do sdl.ReleaseGPUTexture(gpu.device, texture)
+	clear(&gpu.loaded_buffers)
+	clear(&gpu.loaded_textures)
 }
 
 @(private = "file", rodata)
@@ -219,6 +225,7 @@ upload_texture :: proc(gpu: ^Gpu, upload: Upload, image: dds.Image) -> (texture:
 		sdl.UploadToGPUTexture(upload.pass, {transfer_buffer = staging}, {texture = texture, mip_level = u32(level), w = u32(width), h = u32(height), d = 1}, false)
 		sdl.ReleaseGPUTransferBuffer(gpu.device, staging) // freed once the upload has run
 	}
+	append(&gpu.loaded_textures, texture)
 	return texture, true
 }
 
@@ -233,6 +240,7 @@ upload_buffer :: proc(gpu: ^Gpu, upload: Upload, usage: sdl.GPUBufferUsageFlags,
 	}
 	sdl.UploadToGPUBuffer(upload.pass, {transfer_buffer = staging}, {buffer, 0, u32(len(bytes))}, false)
 	sdl.ReleaseGPUTransferBuffer(gpu.device, staging)
+	append(&gpu.loaded_buffers, buffer)
 	return buffer
 }
 

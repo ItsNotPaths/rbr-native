@@ -47,6 +47,10 @@ start_recording :: proc(setup: host.Session_Setup, data_folder: string) -> (reco
 	return
 }
 
+stop_recording :: proc(recorder: ^Drive_Recorder) {
+	if recorder.file != nil do os.close(recorder.file)
+}
+
 record_input :: proc(recorder: ^Drive_Recorder, frame_time: f32, controls: sim.Controls) {
 	if recorder.file == nil do return
 	bytes: [1 + 4 + size_of(sim.Controls)]u8

@@ -1,5 +1,5 @@
-// The game: imports the player's RBR folder into the data folder on first run, then drives one car on a stage, or on
-// a flat gravel area without one.
+// The game: imports the player's RBR folder into the data folder on first run, then a debug menu picks a car, a stage
+// or the flat area, and the tyres to drive on; named ones drive at once.
 // usage: rbr [car] [surface] [stage], rbr --assets <folder> [car] [surface] [stage], rbr --replay <drive file>, or
 // rbr --version|--license|--readme
 package front_end
@@ -9,7 +9,9 @@ import "core:log"
 import "core:math"
 import "core:math/linalg"
 import "core:math/rand"
+import "core:mem/virtual"
 import "core:os"
+import "core:strings"
 import "core:time"
 import sdl "vendor:sdl3"
 import camera "../camera"
@@ -27,6 +29,7 @@ USAGE :: "usage: rbr [car] [surface] [stage, or a level .glb], rbr --assets <fol
 
 VERSION :: #config(RBR_VERSION, "dev") // build.sh --version stamps it
 LICENSE_TEXT :: #load("../../LICENSE", string)
+FONT_LICENSE_TEXT :: #load("../../vendor/arimo/OFL.txt", string) // the embedded Arimo's
 README_TEXT :: #load("../../README.md", string)
 
 main :: proc() {
@@ -40,6 +43,7 @@ main :: proc() {
 			return
 		case "--license":
 			fmt.print(LICENSE_TEXT)
+			fmt.print("\n\nThe Arimo font in this binary:\n\n" + FONT_LICENSE_TEXT)
 			return
 		case "--readme":
 			fmt.print(README_TEXT)
@@ -61,20 +65,31 @@ main :: proc() {
 		import_or_exit(install.game_folder_of(given), data_folder)
 		return
 	}
+	assets, choices, installed := install.assets_folder(data_folder), arguments, true
 	if len(arguments) > 0 && arguments[0] == "--assets" {
 		if len(arguments) < 2 do exit_with(USAGE)
-		setup, surface := setup_or_exit(arguments[1], arguments[2:])
-		gpu := open_window()
-		defer close_gpu(&gpu)
-		input: Input
-		drive(&gpu, &input, setup, surface, data_folder)
-		return
+		assets, choices, installed = arguments[1], arguments[2:], false
 	}
-	setup, surface := setup_or_exit(install.assets_folder(data_folder), arguments)
+	setup, surface := setup_or_exit(assets, choices)
 	gpu := open_window()
 	defer close_gpu(&gpu)
 	input: Input
-	if install_screen(&gpu, &input, data_folder) do drive(&gpu, &input, setup, surface, data_folder)
+	if installed && !install_screen(&gpu, &input, data_folder) do return
+	menu := open_menu(setup, surface)
+	if len(choices) > 0 && !drive_from_menu(&gpu, &input, &menu, setup, surface, data_folder) do return
+	for menu_screen(&gpu, &input, &menu) {
+		setup, surface = menu_pick(&menu)
+		if !drive_from_menu(&gpu, &input, &menu, setup, surface, data_folder) do return
+	}
+}
+
+// A drive, then the menu says why it would not start, if it did not; false once the window closes.
+drive_from_menu :: proc(gpu: ^Gpu, input: ^Input, menu: ^Menu, setup: host.Session_Setup, surface: string, data_folder: string) -> bool {
+	window_open, problem := drive(gpu, input, setup, surface, data_folder)
+	if problem != "" do log.error(problem)
+	strings.builder_reset(&menu.notice)
+	strings.write_string(&menu.notice, problem)
+	return window_open
 }
 
 // The car, its surface and the stage from the arguments after the assets: c_xsara on gravel on the flat area unless named.
@@ -111,18 +126,27 @@ exit_with :: proc(problem: string) -> ! {
 	os.exit(2)
 }
 
-// Until the window closes: the session's car under the player's controls, drawn.
-drive :: proc(gpu: ^Gpu, input: ^Input, setup: host.Session_Setup, surface: string, data_folder: string) {
-	session := start_or_exit(setup)
+// Until Escape or the window closes: the session's car under the player's controls, drawn. Everything it loads is
+// in its own memory and released when it ends; the problem, in the scratch memory, when it would not start.
+drive :: proc(gpu: ^Gpu, input: ^Input, setup: host.Session_Setup, surface: string, data_folder: string) -> (window_open: bool, problem: string) {
+	arena: virtual.Arena
+	if virtual.arena_init_growing(&arena) != nil do return true, "no memory for a drive"
+	defer virtual.arena_destroy(&arena)
+	context.allocator = virtual.arena_allocator(&arena)
+	defer release_loaded(gpu)
+	session, start_problem := host.start_session(setup)
+	if start_problem != "" do return true, strings.clone(start_problem, context.temp_allocator)
+	defer host.end_session(session)
 	world := session.world
 	local := host.local_car(session) // its seat stays put through a restart
 	car := local.car
 	on_stage := host.on_stage(setup)
 	stage, _ := setup.stage.?
 	recorder := start_recording(setup, data_folder)
+	defer stop_recording(&recorder)
 
 	car_cameras, cameras_error := dataset_loader.load_car_cameras(fmt.tprintf("%s/cars/%s/cameras.forms", setup.assets, setup.car))
-	if cameras_error.problem != "" do exit_with(cameras_error.problem)
+	if cameras_error.problem != "" do return true, strings.clone(cameras_error.problem, context.temp_allocator)
 	driving_camera := camera.Driving_Camera{mode = .Dashboard} // the original's first
 	screen_camera: Screen_Camera
 	ground, has_ground := ground_item(world.level, gpu)
@@ -148,6 +172,7 @@ drive :: proc(gpu: ^Gpu, input: ^Input, setup: host.Session_Setup, surface: stri
 	steering: f32
 	diagnostics := Diagnostics{shown = true}
 	for read_input(input) {
+		if key_pressed(input, .ESCAPE) do return true, ""
 		frame_time := input.frame_time
 		_, flying := free_camera.?
 		controls := read_controls(input, !flying, steering, host.filter_speed(local.state.body), frame_time)
@@ -226,7 +251,7 @@ drive :: proc(gpu: ^Gpu, input: ^Input, setup: host.Session_Setup, surface: stri
 			draw_columns(gpu, {fmt.ctprintf("%.0f m from the start", along), fmt.ctprintf("%s", surface_text(world.level, body.position))}, {260, 420}, 20, 90, 22)
 			if show_brake_walls do draw_text(gpu, fmt.ctprintf("bounds: walls orange, penetration magenta, others grey (%d drawn, %d off the ground)", brake_walls.drawn, brake_walls.unplaced), 20, 118, 18, BLACK)
 		}
-		draw_text(gpu, "press any pad button to use the pad   stick/arrows steer  RT/W throttle  LT/S brake  LB RB/Q E shift  A/shift clutch  B/space handbrake  R reset  H hit  I wipers  V/Y camera  right stick look round  C collision  X crash test (test ground)  T timing  B brake walls  F free camera (WASD QE, shift fast, right mouse look; the pad still drives)", 20, 60, 18, DARK_GREY)
+		draw_text(gpu, "press any pad button to use the pad   stick/arrows steer  RT/W throttle  LT/S brake  LB RB/Q E shift  A/shift clutch  B/space handbrake  R reset  Esc menu  H hit  I wipers  V/Y camera  right stick look round  C collision  X crash test (test ground)  T timing  B brake walls  F free camera (WASD QE, shift fast, right mouse look; the pad still drives)", 20, 60, 18, DARK_GREY)
 		if replay, running := crash.?; running do draw_text(gpu, fmt.ctprintf("crash test at 50 mph, 45 degrees to the wall: %.1f of %.0f s", replay.time, CRASH_RUN_TIME), 20, 150, 26, MAROON)
 		if diagnostics.shown do draw_diagnostics(&diagnostics, gpu)
 		timing.draw_cost = seconds_since(draw_start)
@@ -234,6 +259,7 @@ drive :: proc(gpu: ^Gpu, input: ^Input, setup: host.Session_Setup, surface: stri
 		record_frame(&diagnostics, timing)
 		free_all(context.temp_allocator)
 	}
+	return false, ""
 }
 
 // The right stick, x right and y down; at rest without a pad.
@@ -261,7 +287,7 @@ draw_columns :: proc(gpu: ^Gpu, texts: []cstring, widths: []f32, x, y, size: f32
 	end := x
 	for text, column in texts {
 		end += widths[column]
-		draw_text(gpu, text, end - text_width(text, size), y, size, BLACK)
+		draw_text(gpu, text, end - text_width(gpu, text, size), y, size, BLACK)
 	}
 }
 
