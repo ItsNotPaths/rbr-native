@@ -17,20 +17,20 @@ TRIANGLES :: 4 // a primitive's mode
 TANGENT_SLACK :: 1e-3 // of the larger tangent: a key's in and out tangent as one
 SHEAR_SLACK :: 1e-4 // a node's axes this far from square are sheared
 
-load_gltf_level :: proc(glb_path, materials_path, prop_bodies_path: string, wetness: dataset.Wetness, allocator := context.allocator) -> (level: sim.Level, prop_handles: []u32, error: Load_Error) {
+load_gltf_level :: proc(glb_path, materials_path, prop_bodies_path: string, wetness: dataset.Wetness, allocator := context.allocator) -> (level: sim.Level, links: Level_Links, error: Load_Error) {
 	table: dataset.Material_Table
 	bodies: dataset.Prop_Body_Table
-	if problem := load_form(materials_path, table, allocator); problem != "" do return level, nil, {problem}
-	if problem := load_form(prop_bodies_path, bodies, allocator); problem != "" do return level, nil, {problem}
+	if problem := load_form(materials_path, table, allocator); problem != "" do return level, {}, {problem}
+	if problem := load_form(prop_bodies_path, bodies, allocator); problem != "" do return level, {}, {problem}
 	data, read_problem := read_capped(glb_path, gltf.GLB_MOST_BYTES)
-	if read_problem != "" do return level, nil, {strings.clone(read_problem, allocator)}
+	if read_problem != "" do return level, {}, {strings.clone(read_problem, allocator)}
 	return read_gltf_level(data, table, bodies, wetness, glb_path, allocator)
 }
 
 // A glb's bytes as a level; name: the level's, for its problems.
-read_gltf_level :: proc(data: []u8, table: dataset.Material_Table, bodies: dataset.Prop_Body_Table, wetness: dataset.Wetness, name: string, allocator := context.allocator) -> (level: sim.Level, prop_handles: []u32, error: Load_Error) {
+read_gltf_level :: proc(data: []u8, table: dataset.Material_Table, bodies: dataset.Prop_Body_Table, wetness: dataset.Wetness, name: string, allocator := context.allocator) -> (level: sim.Level, links: Level_Links, error: Load_Error) {
 	parts, parts_problem := gltf_level_parts(data, table, wetness, allocator)
-	if parts_problem != "" do return level, nil, problem("%s: %s", name, parts_problem, allocator = allocator)
+	if parts_problem != "" do return level, {}, problem("%s: %s", name, parts_problem, allocator = allocator)
 	return assemble_level(parts, bodies, table, name, allocator)
 }
 
@@ -83,7 +83,7 @@ gltf_level_parts :: proc(data: []u8, table: dataset.Material_Table, wetness: dat
 	if split_error != .None do return parts, fmt.tprint(split_error)
 	document, json_error := gltf.read_gltf(text, context.temp_allocator)
 	if json_error != .None do return parts, fmt.tprint(json_error)
-	parts.ground = {make([dynamic]sim.Ground_Triangle, allocator), make([dynamic]sim.Material, allocator), make([dynamic]sim.Surface_Map, allocator)}
+	parts.ground = {make([dynamic]sim.Ground_Triangle, allocator), {make([dynamic]sim.Material, allocator), make([dynamic]string, allocator)}, make([dynamic]sim.Surface_Map, allocator)}
 	reading := Gltf_Reading {
 		document       = document,
 		binary         = binary,
@@ -191,11 +191,10 @@ read_ground_mesh :: proc(reading: ^Gltf_Reading, mesh: int, world: matrix[4, 4]f
 @(private = "file")
 ground_map :: proc(reading: ^Gltf_Reading, surface: string) -> (u16, string) {
 	if surface_map, mapped := reading.map_of_surface[surface]; mapped do return surface_map, ""
-	material, _ := material_by_name(reading.table, surface)
-	if len(reading.ground.materials) > int(max(u8)) do return 0, "more surfaces than a map cell names"
-	append(&reading.ground.materials, material)
+	material, problem := add_surface(&reading.ground.surfaces, reading.table, surface)
+	if problem != "" do return 0, problem
 	whole: sim.Surface_Map
-	slice.fill(whole[:], u8(len(reading.ground.materials) - 1))
+	slice.fill(whole[:], material)
 	append(&reading.ground.surface_maps, whole)
 	surface_map := u16(len(reading.ground.surface_maps) - 1)
 	reading.map_of_surface[surface] = surface_map

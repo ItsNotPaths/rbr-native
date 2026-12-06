@@ -58,6 +58,7 @@ Session :: struct {
 	seat:         int, // the local driver's
 	placement:    dataset.Car_Placement, // where the local car's model sits on its body
 	prop_handles: []u32, // by Level.props, the render object that moves with each
+	surface_names: []string, // by Level.materials, their materials.forms names
 	seen_table:   ^dataset.Seen_Damage_Table,
 	seen:         [sim.MOST_CARS]Seen_Damage, // by seat, how each car's body looks on the shown tick
 	passengers:   [sim.MOST_CARS]Passenger, // by seat, the driver's body on the shown tick
@@ -79,10 +80,10 @@ start_session :: proc(setup: Session_Setup) -> (session: ^Session, problem: stri
 	if tyre_error.problem != "" do return nil, tyre_error.problem
 	seen_table := new(dataset.Seen_Damage_Table)
 	if seen_error := dataset_loader.load_seen_damage(fmt.tprintf("%s/seen_damage.forms", setup.assets), seen_table); seen_error.problem != "" do return nil, seen_error.problem
-	level, prop_handles, level_problem := load_session_level(setup)
+	level, links, level_problem := load_session_level(setup)
 	if level_problem != "" do return nil, level_problem
 	session = new(Session)
-	session^ = {setup = setup, world = new(sim.Sim), placement = placement, prop_handles = prop_handles, seen_table = seen_table}
+	session^ = {setup = setup, world = new(sim.Sim), placement = placement, prop_handles = links.prop_handles, surface_names = links.surface_names, seen_table = seen_table}
 	session.seen[session.seat] = rest_seen_damage()
 	if !sim.start_sim(session.world, level) do return nil, "the world refused the level"
 	if !sim.join(session.world, session.seat, car, tyres[setup.tyre], {.Clutch_Help}, start_state(car, level, on_stage(setup))) {
@@ -152,28 +153,28 @@ start_state :: proc(car: sim.Car, level: sim.Level, staged: bool) -> sim.Car_Sta
 }
 
 @(private = "file")
-load_session_level :: proc(setup: Session_Setup) -> (level: sim.Level, prop_handles: []u32, problem: string) {
+load_session_level :: proc(setup: Session_Setup) -> (level: sim.Level, links: dataset_loader.Level_Links, problem: string) {
 	materials, bodies := fmt.tprintf("%s/materials.forms", setup.assets), fmt.tprintf("%s/prop_bodies.forms", setup.assets)
 	stage, staged := setup.stage.?
 	if !staged {
 		table: dataset.Material_Table
-		if table_problem := dataset_loader.load_form(materials, table); table_problem != "" do return {}, nil, table_problem
+		if table_problem := dataset_loader.load_form(materials, table); table_problem != "" do return {}, {}, table_problem
 		ground, found := dataset_loader.material_by_name(table, FLAT_GROUNDS[setup.tyre])
-		if !found do return {}, nil, fmt.tprintf("no material %s", FLAT_GROUNDS[setup.tyre])
+		if !found do return {}, {}, fmt.tprintf("no material %s", FLAT_GROUNDS[setup.tyre])
 		return {
 				ground = FLAT_GROUND[:],
 				ground_grid = sim.build_ground_grid(FLAT_GROUND[:]),
 				surface_maps = FLAT_SURFACE_MAPS[:],
 				materials = slice.clone([]sim.Material{ground}),
 			},
-			nil,
+			{surface_names = slice.clone([]string{FLAT_GROUNDS[setup.tyre]})},
 			""
 	}
 	level_error: dataset_loader.Load_Error
 	if is_gltf_level(stage) {
-		level, prop_handles, level_error = dataset_loader.load_gltf_level(stage, materials, bodies, STAGE_WETNESS[setup.tyre])
+		level, links, level_error = dataset_loader.load_gltf_level(stage, materials, bodies, STAGE_WETNESS[setup.tyre])
 	} else {
-		level, prop_handles, level_error = dataset_loader.load_level(fmt.tprintf("%s/stages/%s", setup.assets, stage), materials, bodies, STAGE_WETNESS[setup.tyre], .New)
+		level, links, level_error = dataset_loader.load_level(fmt.tprintf("%s/stages/%s", setup.assets, stage), materials, bodies, STAGE_WETNESS[setup.tyre], .New)
 	}
-	return level, prop_handles, level_error.problem
+	return level, links, level_error.problem
 }

@@ -185,7 +185,7 @@ level_glb :: proc(breakage: Breakage) -> []u8 {
 a_gltf_level_reads_its_ground_props_and_road_in_the_sims_frame :: proc(test: ^testing.T) {
 	defer free_all(context.temp_allocator)
 	table, bodies := level_table()
-	level, prop_handles, error := dataset_loader.read_gltf_level(level_glb(.None), table, bodies, .Wet, "test", context.temp_allocator)
+	level, links, error := dataset_loader.read_gltf_level(level_glb(.None), table, bodies, .Wet, "test", context.temp_allocator)
 	testing.expect_value(test, error.problem, "")
 	if error.problem != "" do return
 
@@ -202,7 +202,8 @@ a_gltf_level_reads_its_ground_props_and_road_in_the_sims_frame :: proc(test: ^te
 
 	// the pig: at glTF (3, 0.5, -4), 2 m along its own x, which the quarter turn lays along the sim's y
 	testing.expect_value(test, len(level.props), 1)
-	testing.expect_value(test, len(prop_handles), len(level.props))
+	testing.expect_value(test, len(links.prop_handles), len(level.props))
+	testing.expect_value(test, len(links.surface_names), len(level.materials))
 	testing.expect_value(test, len(level.prop_shapes[0].hull.points), 8)
 	pig := level.props[0]
 	testing.expectf(test, linalg.distance(pig.rest.position, [3]f32{3, 4, 0.5}) < 1e-5, "pig at %v", pig.rest.position)

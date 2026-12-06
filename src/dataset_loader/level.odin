@@ -9,7 +9,7 @@ import "../gltf"
 import sim "../../vendor/gravlparty/sim/rbr"
 
 // (hole level-load :tags (physics level) :sev unchecked :needs (level-export)) one stage as the sim drives it: stages/<stage>/collision.glb, surfaces.forms (the wetness and wear asked), route.forms, prop_collision.forms with prop_bodies.forms, and each surface's material from materials.forms; fixed props join the ground; props that move get their hulls, bodies and a grid of their rest places. The soft volumes (snow walls, bushes, the spectator areas) become triggers placed in the stage's frame, the brake walls bounds quads; both filed by what they cover seen from above.
-load_level :: proc(stage_folder, materials_path, prop_bodies_path: string, wetness: dataset.Wetness, wear: dataset.Wear, allocator := context.allocator) -> (level: sim.Level, prop_handles: []u32, error: Load_Error) {
+load_level :: proc(stage_folder, materials_path, prop_bodies_path: string, wetness: dataset.Wetness, wear: dataset.Wear, allocator := context.allocator) -> (level: sim.Level, links: Level_Links, error: Load_Error) {
 	table: dataset.Material_Table
 	bodies: dataset.Prop_Body_Table
 	surfaces: dataset.Stage_Surfaces
@@ -26,44 +26,48 @@ load_level :: proc(stage_folder, materials_path, prop_bodies_path: string, wetne
 		{path_join(stage_folder, "prop_collision.forms"), prop_collision},
 	}
 	for file in files {
-		if problem := load_form(file.path, file.target, allocator); problem != "" do return level, nil, {problem}
+		if problem := load_form(file.path, file.target, allocator); problem != "" do return level, {}, {problem}
 	}
 
 	set: Maybe(dataset.Stage_Surface_Set)
 	for candidate in surfaces.sets do if candidate.wetness == wetness && candidate.wear == wear do set = candidate
 	picked, has_set := set.?
-	if !has_set do return level, nil, problem("%s: no %v %v surface set", stage_folder, wetness, wear, allocator = allocator)
+	if !has_set do return level, {}, problem("%s: no %v %v surface set", stage_folder, wetness, wear, allocator = allocator)
 	props := Fixed_Props {
 		make([dynamic]sim.Ground_Triangle, allocator),
-		make([dynamic]sim.Material, len(surfaces.names), allocator),
+		{make([dynamic]sim.Material, allocator), make([dynamic]string, allocator)},
 		make([dynamic]sim.Surface_Map, len(picked.maps), allocator),
 	}
-	for name, index in surfaces.names {
-		material, named := material_by_name(table, name)
-		if !named do return level, nil, problem("%s: surface %s is not in %s", stage_folder, name, materials_path, allocator = allocator)
-		props.materials[index] = material
+	for name in surfaces.names {
+		if _, surface_problem := add_surface(&props.surfaces, table, name); surface_problem != "" do return level, {}, problem("%s: %s", stage_folder, surface_problem, allocator = allocator)
 	}
 	for surface_map, index in picked.maps {
 		square := surface_map.width == sim.SURFACE_MAP_SIDE && surface_map.height == sim.SURFACE_MAP_SIDE
-		if !square || len(surface_map.surfaces) != len(sim.Surface_Map{}) do return level, nil, problem("%s: surface map %d is not 16 by 16", stage_folder, index, allocator = allocator)
+		if !square || len(surface_map.surfaces) != len(sim.Surface_Map{}) do return level, {}, problem("%s: surface map %d is not 16 by 16", stage_folder, index, allocator = allocator)
 		for cell, at in surface_map.surfaces {
-			if int(cell) >= len(surfaces.names) do return level, nil, problem("%s: surface map %d names surface %d of %d", stage_folder, index, cell, len(surfaces.names), allocator = allocator)
+			if int(cell) >= len(surfaces.names) do return level, {}, problem("%s: surface map %d names surface %d of %d", stage_folder, index, cell, len(surfaces.names), allocator = allocator)
 			props.surface_maps[index][at] = cell
 		}
 	}
 
 	glb_path := path_join(stage_folder, "collision.glb")
 	data, read_problem := read_capped(glb_path, gltf.GLB_MOST_BYTES)
-	if read_problem != "" do return level, nil, {strings.clone(read_problem, allocator)}
+	if read_problem != "" do return level, {}, {strings.clone(read_problem, allocator)}
 	ground, ground_problem := read_ground(data, len(picked.maps), allocator)
-	if ground_problem != "" do return level, nil, problem("%s: %s", glb_path, ground_problem, allocator = allocator)
+	if ground_problem != "" do return level, {}, problem("%s: %s", glb_path, ground_problem, allocator = allocator)
 	append(&props.triangles, ..ground)
 	triggers := make([dynamic]sim.Trigger, allocator)
-	if trigger_problem := add_triggers(&triggers, prop_collision, bodies); trigger_problem != "" do return level, nil, problem("%s: %s", stage_folder, trigger_problem, allocator = allocator)
+	if trigger_problem := add_triggers(&triggers, prop_collision, bodies); trigger_problem != "" do return level, {}, problem("%s: %s", stage_folder, trigger_problem, allocator = allocator)
 	return assemble_level({props, prop_collision, route, triggers[:]}, bodies, table, stage_folder, allocator)
 }
 
 // What a level is read from, whichever files gave it: the ground with its surfaces, the props and the road.
+// What the host looks up beside a level.
+Level_Links :: struct {
+	prop_handles:  []u32, // by Level.props, the render object that moves with each
+	surface_names: []string, // by Level.materials, the materials.forms name of each
+}
+
 Level_Parts :: struct {
 	ground:         Fixed_Props, // the fixed props join it
 	prop_collision: dataset.Stage_Prop_Collision,
@@ -76,19 +80,17 @@ BODY_SURFACE :: "Tarmac_Fine_Clean_Dry" // a torn part, later another car: what 
 // The parts as the sim drives them: fixed props join the ground; props that move get their hulls, bodies and a grid
 // of their rest places; triggers and bounds are filed by what they cover seen from above. prop_handles: by Level.props, the
 // render object that moves with each. name: the level's, for its problems.
-assemble_level :: proc(parts: Level_Parts, bodies: dataset.Prop_Body_Table, table: dataset.Material_Table, name: string, allocator := context.allocator) -> (level: sim.Level, prop_handles: []u32, error: Load_Error) {
+assemble_level :: proc(parts: Level_Parts, bodies: dataset.Prop_Body_Table, table: dataset.Material_Table, name: string, allocator := context.allocator) -> (level: sim.Level, links: Level_Links, error: Load_Error) {
 	props, prop_collision, route := parts.ground, parts.prop_collision, parts.route
 	level.stage_ground = len(props.triangles)
-	if prop_problem := add_fixed_props(&props, prop_collision, bodies, table); prop_problem != "" do return level, nil, problem("%s: %s", name, prop_problem, allocator = allocator)
+	if prop_problem := add_fixed_props(&props, prop_collision, bodies, table); prop_problem != "" do return level, {}, problem("%s: %s", name, prop_problem, allocator = allocator)
 	moving := Moving_Props{make([dynamic]sim.Prop_Shape, allocator), make([dynamic]sim.Prop_Body, allocator), make([dynamic]sim.Level_Prop, allocator), make([dynamic]u32, allocator)}
-	if prop_problem := add_moving_props(&moving, &props.materials, prop_collision, bodies, table, allocator); prop_problem != "" do return level, nil, problem("%s: %s", name, prop_problem, allocator = allocator)
-	body, has_body := material_by_name(table, BODY_SURFACE)
-	if !has_body do return level, nil, problem("%s: no %s in the materials", name, BODY_SURFACE, allocator = allocator)
-	if len(props.materials) > int(max(u8)) do return level, nil, problem("%s: more surfaces than a map cell names", name, allocator = allocator)
-	append(&props.materials, body)
-	level.body_material = u8(len(props.materials) - 1)
+	if prop_problem := add_moving_props(&moving, &props.surfaces, prop_collision, bodies, table, allocator); prop_problem != "" do return level, {}, problem("%s: %s", name, prop_problem, allocator = allocator)
+	body, body_problem := add_surface(&props.surfaces, table, BODY_SURFACE)
+	if body_problem != "" do return level, {}, problem("%s: %s", name, body_problem, allocator = allocator)
+	level.body_material = body
 	level.ground = props.triangles[:]
-	level.materials = props.materials[:]
+	level.materials = props.surfaces.materials[:]
 	level.surface_maps = props.surface_maps[:]
 	level.ground_grid = sim.build_ground_grid(level.ground, allocator)
 	level.prop_shapes = moving.shapes[:]
@@ -103,7 +105,7 @@ assemble_level :: proc(parts: Level_Parts, bodies: dataset.Prop_Body_Table, tabl
 	for quad, index in level.bounds do bounds_boxes[index] = sim.bounds_box(quad)
 	level.bounds_grid = sim.build_box_grid(bounds_boxes, allocator)
 
-	if len(route.spline) < 2 do return level, nil, problem("%s: a route of %d points", name, len(route.spline), allocator = allocator)
+	if len(route.spline) < 2 do return level, {}, problem("%s: a route of %d points", name, len(route.spline), allocator = allocator)
 	level.route_spline = route.spline
 	// a stage without a start or finish line kept the clock's 0 m for it
 	level.lines.start = route.start.? or_else 0
@@ -111,7 +113,7 @@ assemble_level :: proc(parts: Level_Parts, bodies: dataset.Prop_Body_Table, tabl
 	// the original dropped the splits past its table
 	level.lines.split_count = min(len(route.splits), sim.MAX_SPLITS)
 	copy(level.lines.splits[:], route.splits[:level.lines.split_count])
-	return level, moving.handles[:], {}
+	return level, {moving.handles[:], props.surfaces.names[:]}, {}
 }
 
 // The ground's one primitive, three corners a triangle, back in the stage's frame. Its _SURFACE and _SURFACE_UV
