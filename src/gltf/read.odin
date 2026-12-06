@@ -17,6 +17,10 @@ Read_Gltf :: struct {
 		primitives: []Read_Primitive,
 	},
 	materials:   []Read_Material,
+	skins:       []struct {
+		joints:              []int,
+		inverseBindMatrices: Maybe(int), // MAT4s; identities when none
+	},
 	textures:    []struct {
 		extensions: struct {
 			dds: Maybe(struct {
@@ -85,6 +89,7 @@ Read_Node :: struct {
 	name:        string,
 	children:    []int,
 	mesh:        Maybe(int),
+	skin:        Maybe(int),
 	transform:   Maybe([16]f32) `json:"matrix"`, // column major; instead of translation, rotation and scale
 	translation: Maybe([3]f32),
 	rotation:    Maybe([4]f32), // quaternion x y z w

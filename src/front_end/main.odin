@@ -137,6 +137,10 @@ drive :: proc(setup: host.Session_Setup, surface: string, data_folder: string) {
 		models = load_stage_models(fmt.tprintf("%s/stages/%s", setup.assets, stage), drawing)
 	}
 	car_model, has_car_model := load_car_model(fmt.tprintf("%s/cars/%s/model.glb", setup.assets, setup.car), surface, drawing)
+	people: [Seat]Maybe(Person_Model)
+	for file, seat in PERSON_FILES {
+		if person, loaded := load_person_model(fmt.tprintf("%s/people/%s.glb", setup.assets, file), drawing); loaded do people[seat] = person
+	}
 	show_collision := !on_stage
 	brake_walls := brake_wall_mesh(world.level) if on_stage else {}
 	show_brake_walls := on_stage
@@ -195,6 +199,7 @@ drive :: proc(setup: host.Session_Setup, surface: string, data_folder: string) {
 		}
 		screen_camera.fovy = math.to_degrees(view.field_of_view)
 		cockpit := view.cockpit && has_car_model && !show_collision
+		if has_car_model do pose_car_model(&car_model, local, session.placement, session.seen[session.seat].dents, world.world)
 
 		draw_start := time.tick_now()
 		rl.BeginDrawing()
@@ -214,7 +219,7 @@ drive :: proc(setup: host.Session_Setup, surface: string, data_folder: string) {
 		if show_collision || !has_car_model {
 			draw_car(car, local.tyre, state^)
 		} else if !cockpit {
-			draw_car_model(&car_model, &drawing, local, session.placement, session.seen[session.seat].dents, world.world, false)
+			draw_car_with_people(&car_model, &people, &drawing, false)
 		}
 		if show_brake_walls do draw_brake_walls(brake_walls, ground_material)
 		rl.EndMode3D()
@@ -222,7 +227,7 @@ drive :: proc(setup: host.Session_Setup, surface: string, data_folder: string) {
 		if cockpit && clear_depth(drawing) {
 			rlgl.SetClipPlanes(f64(view.near), COCKPIT_FAR)
 			rl.BeginMode3D(screen_camera)
-			draw_car_model(&car_model, &drawing, local, session.placement, session.seen[session.seat].dents, world.world, true)
+			draw_car_with_people(&car_model, &people, &drawing, true)
 			rl.EndMode3D()
 		}
 		speed := linalg.dot(body.velocity, forward) * 3.6

@@ -97,6 +97,17 @@ Car_Model :: struct {
 	applied: [256]f32, // the dents the vertices show
 	worlds:  []matrix[4, 4]f32, // this frame's, screen frame
 	placed:  []bool, // shown this frame
+	seats:   [Seat]Maybe(int), // the node each person sits at
+}
+
+Seat :: enum {
+	Driver,
+	Codriver,
+}
+
+SEAT_NODES := [Seat]string {
+	.Driver   = "D_driver_use",
+	.Codriver = "D_codriver_use",
 }
 
 // cars/<car>/model.glb with the surface's wheel set shown; false when it does not load.
@@ -129,6 +140,7 @@ load_car_model :: proc(path, surface: string, drawing: Drawing) -> (model: Car_M
 			item.shown = true // hidden in the file for viewers that know no cameras
 		}
 		item.drive = node_drive(node.name)
+		for name, seat in SEAT_NODES do if node.name == name do model.seats[seat] = index
 		mesh := node.mesh.? or_continue
 		items := make([dynamic]Draw_Item)
 		dents := make([dynamic]Item_Dent)
@@ -227,19 +239,17 @@ node_drive :: proc(name: string) -> Car_Node_Drive {
 	return Follows_Parent{}
 }
 
-// The vehicle frame at the body's pose less the centre of gravity; opaque parts first, then glass. The cockpit draws
-// the interior meshes, every other view the rest.
-draw_car_model :: proc(model: ^Car_Model, drawing: ^Drawing, seat: ^sim.Car_Seat, placement: dataset.Car_Placement, dents: [256]f32, link: sim.World_Link, cockpit: bool) {
+// This frame's node transforms and dents: the vehicle frame at the body's pose less the centre of gravity.
+pose_car_model :: proc(model: ^Car_Model, seat: ^sim.Car_Seat, placement: dataset.Car_Placement, dents: [256]f32, link: sim.World_Link) {
 	car, state := seat.car, seat.state
 	update_dents(model, dents)
-	set_brightness(drawing, CAR_BRIGHTNESS)
 	body := linalg.matrix4_translate(state.body.position) * linalg.matrix4_from_quaternion(state.body.orientation)
 	poses: [sim.Corner]sim.Wheel_Pose
 	for wheel, corner in car.wheels {
 		wheel_state := state.wheels[corner]
 		poses[corner] = sim.wheel_pose(wheel.suspension, state.corners[corner], wheel.spring_damper.platform_height, seat.tyre.hub_offset, wheel_state.travel, state.steering.rack, wheel_state.angle)
 	}
-	placing := Car_Placing{model, drawing, body, poses, seat, link}
+	placing := Car_Placing{model, body, poses, seat, link}
 	root := sim_to_screen(body * linalg.matrix4_translate(-placement.centre_of_gravity))
 	slice.fill(model.placed, false)
 	place_car_node(&placing, model.root, root)
@@ -247,16 +257,19 @@ draw_car_model :: proc(model: ^Car_Model, drawing: ^Drawing, seat: ^sim.Car_Seat
 		link := node.drive.(Link_Drive) or_continue
 		if model.placed[index] && model.placed[link.target] do model.worlds[index] = aimed(model, index, link)
 	}
-	for blended in ([2]bool{false, true}) {
-		for node, index in model.nodes {
-			if !model.placed[index] || len(node.items) == 0 || node.interior != cockpit do continue
-			world := model.worlds[index]
-			// glTF turns a mirroring node's faces round; raylib does not
-			mirrored := linalg.determinant(world) < 0
-			if mirrored do rlgl.SetCullFace(.FRONT)
-			draw_items(drawing, node.items, as_raylib(world), blended)
-			if mirrored do rlgl.SetCullFace(.BACK)
-		}
+}
+
+// The posed car's opaque parts or its glass: the cockpit draws the interior meshes, every other view the rest.
+draw_car_model :: proc(model: ^Car_Model, drawing: ^Drawing, cockpit, blended: bool) {
+	set_brightness(drawing, CAR_BRIGHTNESS)
+	for node, index in model.nodes {
+		if !model.placed[index] || len(node.items) == 0 || node.interior != cockpit do continue
+		world := model.worlds[index]
+		// glTF turns a mirroring node's faces round; raylib does not
+		mirrored := linalg.determinant(world) < 0
+		if mirrored do rlgl.SetCullFace(.FRONT)
+		draw_items(drawing, node.items, as_raylib(world), blended)
+		if mirrored do rlgl.SetCullFace(.BACK)
 	}
 }
 
@@ -293,7 +306,6 @@ aim_frame :: proc(aim, reference: [3]f32) -> matrix[3, 3]f32 {
 @(private = "file")
 Car_Placing :: struct {
 	model:   ^Car_Model,
-	drawing: ^Drawing,
 	body:    matrix[4, 4]f32, // sim frame
 	poses:   [sim.Corner]sim.Wheel_Pose,
 	seat:    ^sim.Car_Seat,
