@@ -5,6 +5,7 @@ import "core:encoding/ini"
 import "core:encoding/json"
 import "core:fmt"
 import "core:log"
+import "core:math"
 import "core:math/linalg"
 import "core:strconv"
 import "core:strings"
@@ -27,38 +28,49 @@ RIGID_SLACK :: 0.05 // an axis of a key's turn this far from unit length is not 
 
 PERSON_SCALE :: 0.001 // m per mm: the people were made in millimetres, the cars in metres
 
-// (hole people-export :tags asset :sev unchecked :needs (glb-writer)) SGS/<file>.sgs and SGA/<file>.sga to people/<name>.glb: the skeleton's nodes under a root `person` at the file's own pose, the one mesh skinned to the B_ bones with inverse bind matrices from its bind table, the clip as the animation `clip` (its keys from time 0, as translation, rotation and scale; extras.rbr.straight_time for the driver from Misc/LM_Driver.ini, loop_time for the co-driver), metres, glTF's frame; the IK records are left out. Triangles on the few vertices with no bone, which the game drew at the origin, are dropped.
+// (hole people-export :tags asset :sev unchecked :needs (glb-writer)) SGS/<file>.sgs and SGA/<file>.sga to people/<name>.glb: the skeleton's nodes under a root `person` at the file's own pose, the one mesh skinned to the B_ bones with inverse bind matrices from its bind table, the clip as the animation `clip` (its keys from time 0, as translation, rotation and scale; extras.rbr.straight_time and steering_lock for the driver from Misc/LM_Driver.ini, loop_time for the co-driver), metres, glTF's frame; the IK records are left out. Triangles on the few vertices with no bone, which the game drew at the origin, are dropped.
 export_people :: proc(game_directory, output_directory: string) -> Export_Error {
 	archive, archive_error := read_rbz(path_join(game_directory, "misc.rbz"), context.temp_allocator)
 	if archive_error != .None do return car_model_problem("misc.rbz", "rbz", archive_error)
-	straight_time := driver_straight_time(archive) or_return
+	steering := driver_steering(archive) or_return
 	for person in PEOPLE {
 		runtime.DEFAULT_TEMP_ALLOCATOR_TEMP_GUARD()
 		context.allocator = context.temp_allocator
-		export_person(game_directory, person.file, person.name, person.use, straight_time, output_directory) or_return
+		export_person(game_directory, person.file, person.name, person.use, steering, output_directory) or_return
 	}
 	return .None
 }
 
-// The clip time of the hands on the straight wheel: the Normal frame of Misc/LM_Driver.ini.
+// How the driver's clip follows the wheel, from Misc/LM_Driver.ini.
 @(private = "file")
-driver_straight_time :: proc(archive: []Rbz_Entry) -> (time: f32, error: Export_Error) {
+Driver_Steering :: struct {
+	straight_time: f32, // s, the hands on the straight wheel (the Normal frame); none and twice it, at each lock
+	lock:          f32, // rad the wheel turns at each lock in the clip
+}
+
+@(private = "file")
+driver_steering :: proc(archive: []Rbz_Entry) -> (steering: Driver_Steering, error: Export_Error) {
 	for entry in archive {
 		if entry.name != "Misc/LM_Driver.ini" do continue
 		sections, parse_error := ini.load_map_from_string(string(entry.data), context.temp_allocator)
 		if parse_error != nil do break
-		for key, value in sections["Animation Frames"] {
-			if strings.trim_space(key) != "Normal" do continue
-			frame, parsed := strconv.parse_f32(strings.trim_space(value))
-			if parsed do return frame / CLIP_KEYS_PER_SECOND, .None
-		}
+		frame, has_frame := padded_ini_number(sections, "Animation Frames", "Normal")
+		degrees, has_degrees := padded_ini_number(sections, "Settings", "Max Steeringwheel degrees")
+		if has_frame && has_degrees do return {frame / CLIP_KEYS_PER_SECOND, math.to_radians(degrees)}, .None
 	}
-	log.warn("misc.rbz: Misc/LM_Driver.ini has no [Animation Frames] Normal")
-	return 0, .Bad_Input
+	log.warn("misc.rbz: Misc/LM_Driver.ini lacks [Animation Frames] Normal or [Settings] Max Steeringwheel degrees")
+	return {}, .Bad_Input
+}
+
+// The file pads its keys with tabs before the =.
+@(private = "file")
+padded_ini_number :: proc(sections: ini.Map, section, key: string) -> (number: f32, found: bool) {
+	for name, value in sections[section] do if strings.trim_space(name) == key do return strconv.parse_f32(strings.trim_space(value))
+	return
 }
 
 @(private = "file")
-export_person :: proc(game_directory, file, name: string, use: Clip_Use, straight_time: f32, output_directory: string) -> Export_Error {
+export_person :: proc(game_directory, file, name: string, use: Clip_Use, steering: Driver_Steering, output_directory: string) -> Export_Error {
 	stem := path_join(game_directory, "SGS", file)
 	data, read_error := read_file_capped(fmt.tprintf("%s.sgs", stem), CAR_MODEL_MOST_BYTES, context.temp_allocator)
 	if read_error != .None do return car_model_problem(file, "sgs", read_error)
@@ -114,7 +126,10 @@ export_person :: proc(game_directory, file, name: string, use: Clip_Use, straigh
 	animation := clip_animation(&builder, clip, by_name)
 	switch use {
 	case .Steering:
-		animation.extras = rbr_extras("straight_time", json.Float(straight_time))
+		animation.extras = rbr_extras("straight_time", json.Float(steering.straight_time))
+		extras := animation.extras["rbr"].(json.Object)
+		extras["steering_lock"] = json.Float(steering.lock)
+		animation.extras["rbr"] = extras
 	case .Loop:
 		animation.extras = rbr_extras("loop_time", json.Float(clip.length))
 	}
