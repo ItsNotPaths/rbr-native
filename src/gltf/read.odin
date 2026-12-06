@@ -234,6 +234,8 @@ type_components :: proc(type: string) -> int {
 		return 3
 	case "VEC4":
 		return 4
+	case "MAT4":
+		return 16
 	}
 	return 0
 }
