@@ -7,7 +7,7 @@ cd "$(dirname "$0")"
 case "$(uname -s)" in
 MINGW* | MSYS* | CYGWIN*)
 	executable=.exe
-	compilers='-DCMAKE_C_COMPILER=cl -DCMAKE_CXX_COMPILER=cl'
+	compilers=-DCMAKE_C_COMPILER=cl
 	world_target=-Dtarget=x86_64-windows-msvc
 	;;
 *) executable= compilers= world_target= ;;

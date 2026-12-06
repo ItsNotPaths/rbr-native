@@ -10,7 +10,7 @@ cd "$(dirname "$0")"
 pins='
 forms  https://github.com/cornucopia-desktop/forms  b1983e2ec336d366dd36f187c1a932183317241a
 unicorn  https://github.com/unicorn-engine/unicorn  8028ec436f2d9376525352dd38ed9ed6b9f6be10
-gravlparty  https://github.com/ItsNotPaths/gravlparty  abeba6e237ed6478908bbb50eb7bf82f08d88c9f  sim/build.zig sim/src sim/data sim/rbr sim/libm
+gravlparty  https://github.com/ItsNotPaths/gravlparty  1f60cf8f8fff9db85a17fe239282780b2755c4e8  sim/build.zig sim/src sim/data sim/rbr sim/libm
 '
 
 # unicorn 2.1.4 keeps only x86: the other targets go, each keeping the one header uc.c includes
