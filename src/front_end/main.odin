@@ -174,6 +174,8 @@ drive :: proc(gpu: ^Gpu, input: ^Input, setup: host.Session_Setup, data_folder: 
 	free_camera: Maybe(Free_Camera)
 	crash: Maybe(Crash_Replay)
 
+	car_sound := open_car_sound(session)
+	defer if playing, has_sound := &car_sound.?; has_sound do close_car_sound(playing)
 	steering: f32
 	diagnostics := Diagnostics{shown = true}
 	for read_input(input) {
@@ -223,6 +225,11 @@ drive :: proc(gpu: ^Gpu, input: ^Input, setup: host.Session_Setup, data_folder: 
 			screen_camera.up = screen(view.up)
 		}
 		screen_camera.field_of_view = view.field_of_view
+		if playing, has_sound := &car_sound.?; has_sound {
+			_, free_flying := free_camera.?
+			eye, ahead := dataset.gltf_to_sim(screen_camera.position), dataset.gltf_to_sim(screen_camera.target - screen_camera.position)
+			feed_car_sound(playing, session, eye, ahead, dataset.gltf_to_sim(screen_camera.up), driving_camera.mode != .Chase && !free_flying, frame_time)
+		}
 		cockpit := view.cockpit && has_car_model && !show_collision
 		_, keeping_gear := controls.gear.(sim.Keep_Gear)
 		driver_controls := Driver_Controls{!keeping_gear, controls.handbrake}

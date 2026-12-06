@@ -1,0 +1,110 @@
+package front_end
+
+import "core:log"
+import "core:math/linalg"
+import sdl "vendor:sdl3"
+import "../host"
+import "../sound"
+import sim "../../vendor/gravlparty/sim/rbr"
+
+// Rendered ahead of the device. The original kept 0.19 s; less answers the pedals sooner.
+SOUND_AHEAD :: 0.08 // s
+
+// A drive's sound: the device stream, the car's voices and what the last frame left for the next.
+Car_Sound :: struct {
+	stream:      ^sdl.AudioStream,
+	bank:        sound.Car_Bank,
+	voices:      sound.Car_Voices,
+	mixer:       sound.Mixer,
+	ticks:       u64, // the world's at the last frame
+	hub_heights: [sim.Corner]Maybe(f32), // each tyre's last step, for how fast it is pressed in
+}
+
+// The local car's sound on the default device; none when there is no device or the dataset lacks it, and the drive
+// goes on silent.
+open_car_sound :: proc(session: ^host.Session) -> Maybe(Car_Sound) {
+	bank, problem := sound.load_car_bank(session.setup.assets, session.setup.car, session.surface_names)
+	if problem != "" {
+		log.warnf("no sound: %s", problem)
+		return nil
+	}
+	if !sdl.InitSubSystem({.AUDIO}) {
+		log.warnf("no sound: %s", sdl.GetError())
+		return nil
+	}
+	spec := sdl.AudioSpec{format = .F32, channels = 2, freq = sound.OUTPUT_RATE}
+	stream := sdl.OpenAudioDeviceStream(sdl.AUDIO_DEVICE_DEFAULT_PLAYBACK, &spec, nil, nil)
+	if stream == nil {
+		log.warnf("no sound: %s", sdl.GetError())
+		sdl.QuitSubSystem({.AUDIO})
+		return nil
+	}
+	sdl.ResumeAudioStreamDevice(stream)
+	result := Car_Sound{stream = stream, bank = bank, mixer = {volumes = sound.DEFAULT_VOLUMES}, ticks = session.world.ticks}
+	result.voices = sound.start_car_voices(&result.bank)
+	return result
+}
+
+close_car_sound :: proc(car_sound: ^Car_Sound) {
+	sdl.DestroyAudioStream(car_sound.stream)
+	sdl.QuitSubSystem({.AUDIO})
+}
+
+// The frame's samples, enough to keep the device SOUND_AHEAD ahead, heard from the camera.
+feed_car_sound :: proc(car_sound: ^Car_Sound, session: ^host.Session, eye, ahead, up: [3]f32, inside: bool, frame_time: f32) {
+	seat := host.local_car(session)
+	steps := int(session.world.ticks - car_sound.ticks)
+	car_sound.ticks = session.world.ticks
+	noise := car_noise(car_sound, seat^, steps)
+	car_sound.mixer.listener = {eye, linalg.normalize(linalg.cross(ahead, up))}
+
+	queued := int(sdl.GetAudioStreamQueued(car_sound.stream)) / (2 * size_of(f32))
+	wanted := int(SOUND_AHEAD * sound.OUTPUT_RATE) - queued
+	if wanted <= 0 do return
+	frames := make([]f32, 2 * wanted, context.temp_allocator)
+	sound.mix_car(&car_sound.voices, &car_sound.bank, &car_sound.mixer, noise, inside, frames, frame_time)
+	sound.mix_shots(&car_sound.mixer, frames)
+	for &sample in frames do sample = clamp(sample, -1, 1)
+	sdl.PutAudioStreamData(car_sound.stream, raw_data(frames), i32(len(frames) * size_of(f32)))
+}
+
+// What the sound hears of the car from its last step.
+@(private = "file")
+car_noise :: proc(car_sound: ^Car_Sound, seat: sim.Car_Seat, steps: int) -> (noise: sound.Car_Noise) {
+	state := seat.state
+	noise.position = state.body.position
+	noise.engine_speed = state.engine.smoothed_speed
+	noise.steps = steps
+	noise.fire = {true, true, true, true}
+	if turbo, turbocharged := state.engine.turbo.?; turbocharged do noise.turbo = sound.Turbo_Noise{turbo.speed, turbo.intake.pressure / sim.ATMOSPHERE}
+	drive, driven := seat.report.driven.?
+	if !driven {
+		car_sound.hub_heights = {}
+		return
+	}
+	noise.throttle = drive.commands.throttle
+	noise.fire = drive.commands.fire
+	elapsed := f32(max(steps, 1)) * sim.STEP_TIME
+	for wheel, corner in drive.wheels {
+		contact, touching := wheel.contact.?
+		tyre, pressed := wheel.output.tyre.?
+		if !touching || !pressed {
+			car_sound.hub_heights[corner] = nil
+			continue
+		}
+		bump: f32
+		if last, known := car_sound.hub_heights[corner].?; known do bump = (last - contact.hub_height) / elapsed
+		car_sound.hub_heights[corner] = contact.hub_height
+		noise.wheels[int(corner)] = sound.Wheel_Noise {
+			surface    = contact.surface,
+			slip       = tyre.output.slip_used,
+			load       = tyre.contact.load,
+			speed      = tyre.motion.speed,
+			spin_slip  = abs(-tyre.motion.forward / tyre.contact.radius - tyre.motion.spin),
+			swept_soil = tyre.output.swept_soil,
+			bump       = bump,
+			position   = state.body.position + linalg.quaternion_mul_vector3(state.body.orientation, wheel.pose.hub),
+		}
+	}
+	return
+}
