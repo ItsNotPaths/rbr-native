@@ -60,6 +60,7 @@ Session :: struct {
 	prop_handles: []u32, // by Level.props, the render object that moves with each
 	seen_table:   ^dataset.Seen_Damage_Table,
 	seen:         [sim.MOST_CARS]Seen_Damage, // by seat, how each car's body looks on the shown tick
+	passengers:   [sim.MOST_CARS]Passenger, // by seat, the driver's body on the shown tick
 	carry:        Frame_Carry,
 	shift:        sim.Gear_Change, // pressed, waiting for the next step to take it
 	orders:       [sim.MOST_CARS]sim.Order, // by seat, the rules' answer to the confirmed tick's events, for the next one
@@ -98,6 +99,7 @@ restart_session :: proc(session: ^Session) -> (problem: string) {
 	sim.end_sim(session.world)
 	session.carry, session.shift, session.orders = {}, sim.Keep_Gear{}, {}
 	session.seen[session.seat] = rest_seen_damage()
+	session.passengers[session.seat] = {}
 	if !sim.start_sim(session.world, level) do return "the world refused the level"
 	if !sim.join(session.world, session.seat, entry.car, entry.tyre, entry.assists, start_state(entry.car, level, on_stage(session.setup))) {
 		return "the world refused the car"

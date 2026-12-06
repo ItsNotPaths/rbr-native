@@ -27,6 +27,14 @@ HEAD_MASS :: 10.0 // kg
 NECK_STIFFNESS :: 30000.0 // N/m
 NECK_DAMPING :: 900.0 // N s/m
 
+// Each seated car's driver through the last step, on its body's felt acceleration.
+step_passengers :: proc(session: ^Session) {
+	for &held, seat in session.world.seats {
+		entry := (&held.?) or_continue
+		step_passenger(&session.passengers[seat], entry.state.body, entry.state.body.smoothed_acceleration, sim.STEP_TIME)
+	}
+}
+
 // acceleration is the car's measured one, world frame. The torso does not feel the head.
 step_passenger :: proc(passenger: ^Passenger, state: sim.Body_State, acceleration: [3]f32, step: f32) {
 	// what a free mass does relative to the car; the original added gravity instead, so the bodies rose at rest

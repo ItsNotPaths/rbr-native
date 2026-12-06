@@ -8,9 +8,10 @@ Seat_Controls :: [sim.MOST_CARS]sim.Controls
 // Ticks stepped past the confirmed one on guessed controls, shown until each one's own arrive. Joins and leaves wait
 // for no prediction: the snapshot needs the same seats.
 Prediction :: struct {
-	confirmed: []u8, // the sim at the confirmed tick
-	seen:      [sim.MOST_CARS]Seen_Damage, // at the confirmed tick
-	guesses:   [dynamic]Seat_Controls, // each predicted tick's, oldest first
+	confirmed:  []u8, // the sim at the confirmed tick
+	seen:       [sim.MOST_CARS]Seen_Damage, // at the confirmed tick
+	passengers: [sim.MOST_CARS]Passenger, // at the confirmed tick
+	guesses:    [dynamic]Seat_Controls, // each predicted tick's, oldest first
 }
 
 // A tick every peer has: its controls and the rules' orders. The rules answer its events and its seen damage counts;
@@ -22,6 +23,7 @@ confirm_tick :: proc(session: ^Session, controls: Seat_Controls) -> sim.Events {
 	restored := sim.restore(session.world, prediction.confirmed)
 	assert(restored)
 	session.seen = prediction.seen
+	session.passengers = prediction.passengers
 	events := step_confirmed(session, controls)
 	ordered_remove(&prediction.guesses, 0)
 	if len(prediction.guesses) == 0 {
@@ -31,6 +33,7 @@ confirm_tick :: proc(session: ^Session, controls: Seat_Controls) -> sim.Events {
 	delete(prediction.confirmed)
 	prediction.confirmed = sim.snapshot(session.world)
 	prediction.seen = session.seen
+	prediction.passengers = session.passengers
 	for guess, index in prediction.guesses do step_shown(session, guess, index == 0)
 	return events
 }
@@ -39,8 +42,9 @@ confirm_tick :: proc(session: ^Session, controls: Seat_Controls) -> sim.Events {
 // the orders waiting for the next confirmed tick.
 predict_tick :: proc(session: ^Session, guess: Seat_Controls) -> sim.Events {
 	if session.prediction == nil do session.prediction = Prediction {
-		confirmed = sim.snapshot(session.world),
-		seen      = session.seen,
+		confirmed  = sim.snapshot(session.world),
+		seen       = session.seen,
+		passengers = session.passengers,
 	}
 	prediction, _ := &session.prediction.?
 	append(&prediction.guesses, guess)
@@ -72,5 +76,6 @@ step_shown :: proc(session: ^Session, controls: Seat_Controls, ordered: bool) ->
 	}
 	events := sim.step(session.world, inputs)
 	fold_seen_damage(session)
+	step_passengers(session)
 	return events
 }
