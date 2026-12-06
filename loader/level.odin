@@ -8,7 +8,7 @@ import "../dataset"
 import "../import/gltf"
 import sim "../vendor/gravlparty/sim/rbr"
 
-// (hole level-load :tags (physics level) :sev unchecked :needs (level-export)) one stage as the sim drives it: stages/<stage>/collision.glb, surfaces.forms (the wetness and wear asked), route.forms, prop_collision.forms with prop_bodies.forms, and each surface's material from materials.forms; fixed props join the ground; props that move get their hulls, bodies and a grid of their rest places. Soft volumes (snow walls, bushes, the spectator areas) are placed in the stage's frame and filed by what they cover seen from above.
+// (hole level-load :tags (physics level) :sev unchecked :needs (level-export)) one stage as the sim drives it: stages/<stage>/collision.glb, surfaces.forms (the wetness and wear asked), route.forms, prop_collision.forms with prop_bodies.forms, and each surface's material from materials.forms; fixed props join the ground; props that move get their hulls, bodies and a grid of their rest places. The soft volumes (snow walls, bushes, the spectator areas) become triggers placed in the stage's frame, the brake walls bounds quads; both filed by what they cover seen from above.
 load_level :: proc(stage_folder, materials_path, prop_bodies_path: string, wetness: dataset.Wetness, wear: dataset.Wear, allocator := context.allocator) -> (level: sim.Level, error: Load_Error) {
 	table: dataset.Material_Table
 	bodies: dataset.Prop_Body_Table
@@ -58,7 +58,9 @@ load_level :: proc(stage_folder, materials_path, prop_bodies_path: string, wetne
 	ground, ground_problem := read_ground(data, len(picked.maps), allocator)
 	if ground_problem != "" do return level, problem("%s: %s", glb_path, ground_problem, allocator = allocator)
 	append(&props.triangles, ..ground)
-	return assemble_level({props, prop_collision, route}, bodies, table, stage_folder, allocator)
+	triggers := make([dynamic]sim.Trigger, allocator)
+	if trigger_problem := add_triggers(&triggers, prop_collision, bodies); trigger_problem != "" do return level, problem("%s: %s", stage_folder, trigger_problem, allocator = allocator)
+	return assemble_level({props, prop_collision, route, triggers[:]}, bodies, table, stage_folder, allocator)
 }
 
 // What a level is read from, whichever files gave it: the ground with its surfaces, the props and the road.
@@ -66,12 +68,13 @@ Level_Parts :: struct {
 	ground:         Fixed_Props, // the fixed props join it
 	prop_collision: dataset.Stage_Prop_Collision,
 	route:          dataset.Stage_Route,
+	triggers:       []sim.Trigger,
 }
 
 BODY_SURFACE :: "Tarmac_Fine_Clean_Dry" // a torn part, later another car: what a wheel or a touch meets on it
 
 // The parts as the sim drives them: fixed props join the ground; props that move get their hulls, bodies and a grid
-// of their rest places; soft volumes are filed by what they cover seen from above. name: the level's, for its problems.
+// of their rest places; triggers and bounds are filed by what they cover seen from above. name: the level's, for its problems.
 assemble_level :: proc(parts: Level_Parts, bodies: dataset.Prop_Body_Table, table: dataset.Material_Table, name: string, allocator := context.allocator) -> (level: sim.Level, error: Load_Error) {
 	props, prop_collision, route := parts.ground, parts.prop_collision, parts.route
 	level.stage_ground = len(props.triangles)
@@ -90,16 +93,17 @@ assemble_level :: proc(parts: Level_Parts, bodies: dataset.Prop_Body_Table, tabl
 	level.prop_shapes = moving.shapes[:]
 	level.prop_bodies = moving.bodies[:]
 	level.props = moving.props[:]
-	soft := make([dynamic]sim.Soft_Volume, allocator)
-	if soft_problem := add_soft_volumes(&soft, prop_collision, bodies); soft_problem != "" do return level, problem("%s: %s", name, soft_problem, allocator = allocator)
-	level.soft_volumes = soft[:]
-	soft_boxes := make([][2][2]f32, len(level.soft_volumes), context.temp_allocator)
-	for volume, index in level.soft_volumes do soft_boxes[index] = sim.soft_volume_box(volume)
-	level.soft_grid = sim.build_box_grid(soft_boxes, allocator)
+	level.triggers = parts.triggers
+	trigger_boxes := make([][2][2]f32, len(level.triggers), context.temp_allocator)
+	for trigger, index in level.triggers do trigger_boxes[index] = sim.trigger_box(trigger)
+	level.trigger_grid = sim.build_box_grid(trigger_boxes, allocator)
+	level.bounds = route.bounds
+	bounds_boxes := make([][2][2]f32, len(level.bounds), context.temp_allocator)
+	for quad, index in level.bounds do bounds_boxes[index] = sim.bounds_box(quad)
+	level.bounds_grid = sim.build_box_grid(bounds_boxes, allocator)
 
 	if len(route.spline) < 2 do return level, problem("%s: a route of %d points", name, len(route.spline), allocator = allocator)
 	level.route_spline = route.spline
-	level.brake_walls = route.brake_walls
 	// a stage without a start or finish line kept the clock's 0 m for it
 	level.lines.start = route.start.? or_else 0
 	level.lines.finish = route.finish.? or_else 0

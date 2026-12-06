@@ -108,7 +108,8 @@ plain arrays (`load_level(corners, codes)`, as gravlparty's `sim_load_mesh`).
   16 x 16 maps as indexes into them, the cell at (16 u, 16 v), clamped. The importer stores them as the game
   read them (it read only each map's diagonal) and adds an all-`Undefined` map for triangles that named none.
 - `route.forms`, in the sim's frame (RBR: metres, Z up): the road's spline, the timing lines as distances
-  along it (a missing one is `none`), and the brake walls as quads.
+  along it (a missing one is `none`), and the bounds: the brake walls as quads seen from above, corners round the
+  quad, named by kind (`wall`, `water`, `penetration`).
 - Surfaces: one table per game, name or code to parameters. The sim reads it with the car.
 
 A level made by hand or by a tool (`rbr-levelgen`) is one standard glb, with no files beside it:
@@ -123,7 +124,16 @@ A level made by hand or by a tool (`rbr-levelgen`) is one standard glb, with no 
   `CUBICSPLINE` as written (glTF's tangents are per metre; each key's in and out tangent must make one tangent per key),
   `LINEAR` keys with tangents through their neighbours. `extras.rbr.route` holds the timing lines: `start`, `finish`
   and `splits`, metres along it. Its parent's transform applies.
-- Not yet: brake walls and soft volumes; a `.gltf` with its own files.
+- A node with `extras.rbr.bounds` (a name, `"wall"`) is a bounds quad, not ground: its mesh's corners where the node puts
+  them, seen from above, four once each, convex, reaching up and down without end. The sim reports the car's box
+  starting to overlap one; the host decides by the name what follows.
+- A node with a `KHR_physics_rigid_bodies` `trigger` on a `KHR_implicit_shapes` box or sphere is a trigger: the shape
+  at the node's origin, turned and scaled with it (a box's `size` is its full extents; a sphere must scale evenly).
+  `extras.rbr.trigger` names it for the host (`"spectators"`, `"bush"`); the sim reports the car's box starting to
+  overlap it. `extras.rbr.soft` (`{"push": 5000, "drag": 50}`: N at full weight out from its centre, N per m/s of the
+  car where it touches) makes it push and drag the car softly; RBR's snow walls push, its bushes only drag. Triggers on
+  a mesh, compound triggers and other shapes are refused.
+- Not yet: a `.gltf` with its own files.
 
 ## 3. Frame scene
 

@@ -58,12 +58,12 @@ awake_props :: proc(world: ^sim.Sim) -> []bool {
 	return awake
 }
 
-// The soft volumes near the car: snow walls and bushes sky blue, spectator areas red.
-draw_soft_volumes :: proc(level: sim.Level, near: [3]f32) {
-	for volume in level.soft_volumes {
-		colour := volume.spectators ? rl.RED : rl.SKYBLUE
-		switch shape in volume.shape {
-		case sim.Soft_Box:
+// The triggers near the car: spectator areas red, the rest sky blue.
+draw_triggers :: proc(level: sim.Level, near: [3]f32) {
+	for trigger in level.triggers {
+		colour := trigger.name == SPECTATORS ? rl.RED : rl.SKYBLUE
+		switch shape in trigger.shape {
+		case sim.Oriented_Box:
 			if linalg.distance(shape.centre, near) > PROP_DRAW_DISTANCE do continue
 			corners: [8][3]f32
 			for &corner, index in corners {
@@ -72,7 +72,7 @@ draw_soft_volumes :: proc(level: sim.Level, near: [3]f32) {
 			}
 			// corners one bit apart share an edge
 			for from in 0 ..< 8 do for bit in 0 ..< 3 do if from & (1 << uint(bit)) == 0 do rl.DrawLine3D(screen(corners[from]), screen(corners[from | 1 << uint(bit)]), colour)
-		case sim.Soft_Sphere:
+		case sim.Trigger_Sphere:
 			if linalg.distance(shape.centre, near) > PROP_DRAW_DISTANCE do continue
 			rl.DrawSphereWires(screen(shape.centre), shape.radius, 6, 8, colour)
 		}

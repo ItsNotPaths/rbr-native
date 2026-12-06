@@ -1,5 +1,6 @@
 package loader
 
+import "base:runtime"
 import "core:encoding/endian"
 import "core:fmt"
 import "core:math"
@@ -10,7 +11,7 @@ import "../dataset"
 import "../import/gltf"
 import sim "../vendor/gravlparty/sim/rbr"
 
-// (hole gltf-level :tags (physics level) :sev unchecked :needs (level-load)) a level as one standard glb (docs/scene.md): every triangle in the scene is ground, each primitive's material named for a surface's base name, the wetness the host asks taken on load; a node with extras.rbr.prop is a prop of that body, its mesh's corners the shape's convex hull, its node transform the placement; the node with extras.rbr.route is the road, its translation animation the spline (CUBICSPLINE as written, keyed by metres along the road; LINEAR keys get tangents through their neighbours) and its extras the timing lines. No brake walls or soft volumes yet; a .gltf with its own files is not read, only .glb
+// (hole gltf-level :tags (physics level) :sev unchecked :needs (level-load)) a level as one standard glb (docs/scene.md): every triangle in the scene is ground, each primitive's material named for a surface's base name, the wetness the host asks taken on load; a node with extras.rbr.prop is a prop of that body, its mesh's corners the shape's convex hull, its node transform the placement; the node with extras.rbr.route is the road, its translation animation the spline (CUBICSPLINE as written, keyed by metres along the road; LINEAR keys get tangents through their neighbours) and its extras the timing lines. a node with extras.rbr.bounds is a bounds quad by that name, its mesh's four corners seen from above; a node with a KHR_physics_rigid_bodies trigger on a KHR_implicit_shapes box or sphere is a trigger named by extras.rbr.trigger, pushing and dragging by extras.rbr.soft. A trigger on a mesh or of other shapes is refused; a .gltf with its own files is not read, only .glb
 GLTF_MOST_DEPTH :: 64 // nodes nested
 TRIANGLES :: 4 // a primitive's mode
 TANGENT_SLACK :: 1e-3 // of the larger tangent: a key's in and out tangent as one
@@ -54,6 +55,9 @@ Gltf_Reading :: struct {
 	reached:        []bool, // per node
 	props:          [dynamic]Gltf_Prop,
 	route:          Maybe(Route_Node),
+	triggers:       [dynamic]sim.Trigger,
+	bounds:         [dynamic]sim.Bounds_Quad,
+	allocator:      runtime.Allocator, // the level's: what it keeps of the reading
 }
 
 // One prop node: its shape and where the node puts it.
@@ -89,6 +93,9 @@ gltf_level_parts :: proc(data: []u8, table: dataset.Material_Table, wetness: dat
 		map_of_surface = make(map[string]u16, context.temp_allocator),
 		reached        = make([]bool, len(document.nodes), context.temp_allocator),
 		props          = make([dynamic]Gltf_Prop, context.temp_allocator),
+		triggers       = make([dynamic]sim.Trigger, allocator),
+		bounds         = make([dynamic]sim.Bounds_Quad, allocator),
+		allocator      = allocator,
 	}
 	scene := document.scene.? or_else 0
 	if scene < 0 || scene >= len(document.scenes) do return parts, "no scene"
@@ -97,6 +104,8 @@ gltf_level_parts :: proc(data: []u8, table: dataset.Material_Table, wetness: dat
 	if !has_route do return parts, "no node with extras.rbr.route"
 	parts.route, problem = read_route(document, binary, route_node, allocator)
 	if problem != "" do return
+	parts.route.bounds = reading.bounds[:]
+	parts.triggers = reading.triggers[:]
 	parts.prop_collision = group_props(reading.props[:])
 	return
 }
@@ -120,11 +129,16 @@ read_node :: proc(reading: ^Gltf_Reading, index: int, parent: matrix[4, 4]f32, d
 		mesh_problem: string
 		if body, is_prop := node.extras.rbr.prop.?; is_prop {
 			mesh_problem = read_prop(reading, mesh, body, index, world)
+		} else if name, is_bounds := node.extras.rbr.bounds.?; is_bounds {
+			mesh_problem = read_bounds(reading, mesh, name, world)
 		} else {
 			mesh_problem = read_ground_mesh(reading, mesh, world)
 		}
 		if mesh_problem != "" do return fmt.tprintf("node %d: %s", index, mesh_problem)
+	} else if _, is_bounds := node.extras.rbr.bounds.?; is_bounds {
+		return fmt.tprintf("node %d: a bounds quad with no mesh", index)
 	}
+	if trigger_problem := read_trigger(reading, node, world); trigger_problem != "" do return fmt.tprintf("node %d: %s", index, trigger_problem)
 	for child in node.children do if child_problem := read_node(reading, child, world, depth + 1); child_problem != "" do return child_problem
 	return ""
 }
@@ -305,6 +319,104 @@ sim_placement :: proc(world: matrix[4, 4]f32) -> (placement: dataset.Prop_Body_P
 	placement.rotation = linalg.normalize(linalg.quaternion_from_matrix3(turn))
 	placement.scale = {scale.x, scale.z, scale.y}
 	return placement, ""
+}
+
+// A bounds node: its mesh's corners where its world transform puts them, seen from above, four once each, put round
+// the quad.
+@(private = "file")
+read_bounds :: proc(reading: ^Gltf_Reading, mesh: int, name: string, world: matrix[4, 4]f32) -> string {
+	corners: [4][2]f32
+	count := 0
+	for primitive, primitive_index in reading.document.meshes[mesh].primitives {
+		positions, position_problem := primitive_positions(reading^, primitive)
+		if position_problem != "" do return fmt.tprintf("primitive %d: %s", primitive_index, position_problem)
+		for position in positions {
+			corner := dataset.gltf_to_sim(place_point(world, position)).xy
+			if slice.contains(corners[:count], corner) do continue
+			if count == 4 do return "a bounds mesh of more than 4 corners seen from above"
+			corners[count] = corner
+			count += 1
+		}
+	}
+	if count != 4 do return fmt.tprintf("a bounds mesh of %d corners seen from above, not 4", count)
+	middle := (corners[0] + corners[1] + corners[2] + corners[3]) / 4
+	Corner_Angle :: struct {
+		corner: [2]f32,
+		angle:  f32,
+	}
+	round: [4]Corner_Angle
+	for corner, index in corners do round[index] = {corner, math.atan2(corner.y - middle.y, corner.x - middle.x)}
+	slice.sort_by(round[:], proc(left, right: Corner_Angle) -> bool {return left.angle < right.angle})
+	for &corner, index in corners do corner = round[index].corner
+	for index in 0 ..< 4 {
+		turn := linalg.cross(corners[(index + 1) % 4] - corners[index], corners[(index + 2) % 4] - corners[(index + 1) % 4])
+		if !(turn > 0) do return "a bounds quad not convex seen from above"
+	}
+	append(&reading.bounds, sim.Bounds_Quad{corners, strings.clone(name, reading.allocator)})
+	return ""
+}
+
+// A node's KHR_physics_rigid_bodies trigger on a box or sphere of KHR_implicit_shapes, where the node's world
+// transform puts it; named by extras.rbr.trigger, with extras.rbr.soft's push and drag if given.
+@(private = "file")
+read_trigger :: proc(reading: ^Gltf_Reading, node: gltf.Read_Node, world: matrix[4, 4]f32) -> string {
+	given: Maybe(gltf.Read_Trigger)
+	if physics, has_physics := node.extensions.physics.?; has_physics do given = physics.trigger
+	rbr := node.extras.rbr
+	volume, is_trigger := given.?
+	if !is_trigger {
+		if rbr.trigger != nil do return "extras.rbr.trigger without a KHR_physics_rigid_bodies trigger"
+		if rbr.soft != nil do return "extras.rbr.soft without a trigger"
+		return ""
+	}
+	name, named := rbr.trigger.?
+	if !named do return "a trigger without extras.rbr.trigger to name it"
+	if len(volume.nodes) > 0 do return "a compound trigger"
+	geometry, has_geometry := volume.geometry.?
+	if !has_geometry do return "a trigger without geometry"
+	if geometry.mesh != nil do return "a trigger on a mesh: only box and sphere shapes"
+	index, has_shape := geometry.shape.?
+	shapes: []gltf.Read_Shape
+	if listed, has_shapes := reading.document.extensions.shapes.?; has_shapes do shapes = listed.shapes
+	if !has_shape || index < 0 || index >= len(shapes) do return "a trigger's shape past the KHR_implicit_shapes shapes"
+	placement, placement_problem := sim_placement(world)
+	if placement_problem != "" do return placement_problem
+	scale := linalg.abs(placement.scale)
+	trigger := sim.Trigger{name = strings.clone(name, reading.allocator)}
+	shape := shapes[index]
+	switch shape.type {
+	case "box":
+		box, has_box := shape.box.?
+		if !has_box do return "a box shape without its box"
+		size := box.size.? or_else 1
+		for extent in size do if !(finite(extent) && extent > 0) do return "a box shape's size not finite and positive"
+		// glTF's x, y and z are the sim's x, z and -y
+		placed := sim.Oriented_Box{centre = placement.position, half_sizes = [3]f32{size.x, size.z, size.y} / 2 * scale}
+		for &axis, along in placed.axes {
+			unit: [3]f32
+			unit[along] = 1
+			axis = linalg.quaternion_mul_vector3(placement.rotation, unit)
+		}
+		trigger.shape = placed
+	case "sphere":
+		sphere, has_sphere := shape.sphere.?
+		if !has_sphere do return "a sphere shape without its sphere"
+		radius := sphere.radius.? or_else 0.5
+		if !(finite(radius) && radius > 0) do return "a sphere shape's radius not finite and positive"
+		if max(scale.x, scale.y, scale.z) - min(scale.x, scale.y, scale.z) > SHEAR_SLACK * max(scale.x, scale.y, scale.z) do return "a sphere trigger scaled unevenly"
+		trigger.shape = sim.Trigger_Sphere{placement.position, radius * scale.x}
+	case:
+		return fmt.tprintf("a trigger on a %s shape: only box and sphere", shape.type)
+	}
+	if soft, has_soft := rbr.soft.?; has_soft {
+		push, has_push := soft.push.?
+		drag, has_drag := soft.drag.?
+		if !has_push || !has_drag do return "extras.rbr.soft without its push and drag"
+		if !(finite(push) && push >= 0 && finite(drag) && drag >= 0) do return "a soft push or drag not finite and at least 0"
+		trigger.soft = sim.Soft_Push{push, drag}
+	}
+	append(&reading.triggers, trigger)
+	return ""
 }
 
 // One shape per mesh and body, its placements every node that puts it.

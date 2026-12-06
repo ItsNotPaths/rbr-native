@@ -1,5 +1,6 @@
 // rbr-levelgen <out.glb>: a test ground as one standard glb level (docs/scene.md): strips of each kind of surface, a
-// ramp to jump, a banked turn, washboard, a wall to hit, props of every body and a road around it all.
+// ramp to jump, a banked turn, washboard, a wall to hit, props of every body, soft triggers, bounds round the field and
+// a road around it all.
 package levelgen
 
 import "core:encoding/json"
@@ -23,6 +24,8 @@ RING_OUTER :: 132
 BANK_ANGLE :: 15 * math.RAD_PER_DEG
 RING_LIFT :: 0.01 // m over the ground, against two faces at one height
 TILE :: 25 // m, the ground's squares
+FIELD_HALF :: [2]f32{12 * TILE, 14 * TILE} // m, the ground's reach from the middle
+BOUNDS_DEPTH :: 20 // m, how far in from the field's edge the bounds reach
 
 Level_Writer :: struct {
 	level:       gltf.Gltf,
@@ -46,6 +49,8 @@ main :: proc() {
 	add_banked_turn(&writer)
 	add_wall(&writer)
 	add_props(&writer)
+	add_triggers(&writer)
+	add_bounds(&writer)
 	add_route(&writer)
 	append(&writer.level.scenes, writer.scene)
 	bytes, error := gltf.encode_glb(&writer.level)
@@ -170,6 +175,47 @@ add_props :: proc(writer: ^Level_Writer) {
 	for tree in 0 ..< 12 do add_prop(writer, "GENERIC", {-30 + 12 * f32(tree % 6), -30 + 60 * f32(tree / 6), 2.5}, 0)
 }
 
+// A snow bank inside the east straight, bushes along the west one, a spectator area by the start, each pushing and
+// dragging as the original's did.
+add_triggers :: proc(writer: ^Level_Writer) {
+	snow := gltf.Shape{type = "box", box = gltf.Box_Shape{{2, 1.5, 16}}} // glTF's axes: across, up, along
+	add_trigger(writer, "snow bank", gltf.add_shape(&writer.level, snow), {STRAIGHT_X - 6, -50, 0.75}, {5000, 50})
+	bush := gltf.add_shape(&writer.level, gltf.Shape{type = "sphere", sphere = gltf.Sphere_Shape{1.2}})
+	for index in 0 ..< 5 do add_trigger(writer, "bush", bush, {-STRAIGHT_X - 6, -15 * f32(index), 0.6}, {0, 50})
+	area := gltf.Shape{type = "box", box = gltf.Box_Shape{{8, 3, 20}}}
+	add_trigger(writer, "spectators", gltf.add_shape(&writer.level, area), {-STRAIGHT_X - 20, 60, 1.5}, {5000, 50})
+}
+
+add_trigger :: proc(writer: ^Level_Writer, name: string, shape: int, centre: [3]f32, soft: [2]f64) {
+	node := add_node(writer, name, nil, centre, 0, 1)
+	gltf.set_trigger(&writer.level, node, shape)
+	push := make(json.Object)
+	push["push"], push["drag"] = json.Float(soft[0]), json.Float(soft[1])
+	rbr := make(json.Object)
+	rbr["trigger"] = json.String(name)
+	rbr["soft"] = push
+	extras := make(json.Object)
+	extras["rbr"] = rbr
+	writer.level.nodes[node].extras = extras
+}
+
+// A wall quad along each edge of the field, so a car never drives off it.
+add_bounds :: proc(writer: ^Level_Writer) {
+	far, near := FIELD_HALF, FIELD_HALF - BOUNDS_DEPTH
+	edges := [4][2][2]f32{{{-far.x, near.y}, {far.x, far.y}}, {{-far.x, -far.y}, {far.x, -near.y}}, {{near.x, -far.y}, {far.x, far.y}}, {{-far.x, -far.y}, {-near.x, far.y}}}
+	for edge in edges {
+		faces := make(Triangles, context.temp_allocator)
+		low, high := edge[0], edge[1]
+		add_up(&faces, {low.x, low.y, 0}, {high.x, low.y, 0}, {high.x, high.y, 0}, {low.x, high.y, 0})
+		node := add_node(writer, "bounds", plain_mesh(writer, faces[:], nil), {}, 0, 1)
+		rbr := make(json.Object)
+		rbr["bounds"] = json.String("wall")
+		extras := make(json.Object)
+		extras["rbr"] = rbr
+		writer.level.nodes[node].extras = extras
+	}
+}
+
 fence_point :: proc(angle: f32) -> [2]f32 {
 	return {(TURN_RADIUS + 15) * math.cos(angle), STRAIGHT_END + (TURN_RADIUS + 15) * math.sin(angle)}
 }
@@ -289,12 +335,16 @@ add_node :: proc(writer: ^Level_Writer, name: string, mesh: Maybe(int), position
 
 // One mesh of one primitive on the surface, its triangles in glTF's frame.
 surface_mesh :: proc(writer: ^Level_Writer, surface: string, triangles: [][3][3]f32) -> int {
+	return plain_mesh(writer, triangles, surface_material(writer, surface))
+}
+
+plain_mesh :: proc(writer: ^Level_Writer, triangles: [][3][3]f32, material: Maybe(int)) -> int {
 	positions := make([][3]f32, 3 * len(triangles), context.temp_allocator)
 	for triangle, index in triangles do for corner, slot in triangle do positions[3 * index + slot] = dataset.sim_to_gltf(corner)
 	attributes := make(map[string]int)
 	attributes["POSITION"] = gltf.add_positions(&writer.level, positions)
 	mesh: gltf.Mesh
-	append(&mesh.primitives, gltf.Primitive{attributes = attributes, material = surface_material(writer, surface)})
+	append(&mesh.primitives, gltf.Primitive{attributes = attributes, material = material})
 	append(&writer.level.meshes, mesh)
 	return len(writer.level.meshes) - 1
 }

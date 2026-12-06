@@ -96,10 +96,13 @@ Solid_Part :: struct {
 	surface: string, // materials.forms
 	corners: [][3]f32,
 }
-// pushes the car out softly, never solid; nothing else meets it
+// a trigger: the car entering it is reported to the host by the name; it pushes the car out softly and drags it,
+// never solid; nothing else meets it
 Soft_Volume :: struct {
-	shape:      Soft_Shape,
-	asks_reset: bool, // the car touching it asks for a respawn: the spectator areas
+	shape: Soft_Shape,
+	name:  string, // the host's: "spectators" for the areas where the original respawned the car
+	push:  f32, // N at full weight
+	drag:  f32, // N per m/s
 }
 Soft_Box :: struct {
 	centre:     [3]f32,
@@ -126,7 +129,7 @@ Stage_Route :: struct {
 	start:       Maybe(f32), // m along the spline
 	finish:      Maybe(f32),
 	splits:      []f32,
-	brake_walls: []sim.Brake_Wall_Quad,
+	bounds:      []sim.Bounds_Quad, // the brake walls, named by kind: "wall", "water" (a guess), "penetration"
 }
 
 // The sim's frame (Z up, a car's front at -Y) and glTF's (Y up, a car's front at +Z): turned, not mirrored.

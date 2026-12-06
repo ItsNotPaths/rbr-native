@@ -100,9 +100,9 @@ add_moving_props :: proc(props: ^Moving_Props, materials: ^[dynamic]sim.Material
 	return ""
 }
 
-// Each placement of a soft part, in the stage's frame: a box turned and scaled with its placement, a sphere moved
-// but not scaled, as in the original. Only props that never move have one.
-add_soft_volumes :: proc(volumes: ^[dynamic]sim.Soft_Volume, collision: dataset.Stage_Prop_Collision, bodies: dataset.Prop_Body_Table) -> string {
+// Each placement of a soft part as a trigger, in the stage's frame: a box turned and scaled with its placement, a
+// sphere moved but not scaled, as in the original. Only props that never move have one.
+add_triggers :: proc(triggers: ^[dynamic]sim.Trigger, collision: dataset.Stage_Prop_Collision, bodies: dataset.Prop_Body_Table) -> string {
 	for shape in collision.shapes {
 		soft := shape.soft.? or_continue
 		motion, known := body_motion(bodies, shape.body)
@@ -110,23 +110,23 @@ add_soft_volumes :: proc(volumes: ^[dynamic]sim.Soft_Volume, collision: dataset.
 		if _, fixed := motion.(dataset.Fixed_Prop); !fixed do return fmt.tprintf("prop %s: a soft part on a prop that moves", shape.name)
 		for placement in shape.placements {
 			turn := placement.rotation
-			volume := sim.Soft_Volume{spectators = soft.asks_reset}
+			trigger := sim.Trigger{soft = sim.Soft_Push{soft.push, soft.drag}, name = soft.name}
 			switch part in soft.shape {
 			case dataset.Soft_Box:
-				box := sim.Soft_Box{centre = placement.position + linalg.quaternion_mul_vector3(turn, placement.scale * part.centre)}
+				box := sim.Oriented_Box{centre = placement.position + linalg.quaternion_mul_vector3(turn, placement.scale * part.centre)}
 				for &axis, index in box.axes {
 					unit: [3]f32
 					unit[index] = 1
 					axis = linalg.quaternion_mul_vector3(turn, unit)
 					box.half_sizes[index] = part.half_sizes[index] * abs(placement.scale[index])
 				}
-				volume.shape = box
+				trigger.shape = box
 			case dataset.Soft_Sphere:
-				volume.shape = sim.Soft_Sphere{placement.position + linalg.quaternion_mul_vector3(turn, placement.scale * part.centre), part.radius}
+				trigger.shape = sim.Trigger_Sphere{placement.position + linalg.quaternion_mul_vector3(turn, placement.scale * part.centre), part.radius}
 			case:
 				return fmt.tprintf("prop %s: a soft part of no shape", shape.name)
 			}
-			append(volumes, volume)
+			append(triggers, trigger)
 		}
 	}
 	return ""

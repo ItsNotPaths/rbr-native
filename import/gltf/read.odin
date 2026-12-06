@@ -54,6 +54,31 @@ Read_Gltf :: struct {
 			interpolation: Maybe(string), // LINEAR when none
 		},
 	},
+	extensions:  struct {
+		shapes: Maybe(struct {
+				shapes: []Read_Shape,
+			}) `json:"KHR_implicit_shapes"`,
+	},
+}
+
+// A shape of KHR_implicit_shapes, at the origin of the node that names it.
+Read_Shape :: struct {
+	type:   string,
+	box:    Maybe(struct {
+			size: Maybe([3]f32), // full extents; [1, 1, 1] when none
+		}),
+	sphere: Maybe(struct {
+			radius: Maybe(f32), // 0.5 when none
+		}),
+}
+
+// KHR_physics_rigid_bodies' trigger: a volume that meets without pushing.
+Read_Trigger :: struct {
+	geometry: Maybe(struct {
+			shape: Maybe(int), // into the shapes
+			mesh:  Maybe(int),
+		}),
+	nodes:    []int, // a compound trigger's parts
 }
 
 Read_Node :: struct {
@@ -68,6 +93,9 @@ Read_Node :: struct {
 		visibility: Maybe(struct {
 				visible: bool,
 			}) `json:"KHR_node_visibility"`,
+		physics:    Maybe(struct {
+				trigger: Maybe(Read_Trigger),
+			}) `json:"KHR_physics_rigid_bodies"`,
 	},
 	extras:      struct {
 		rbr: struct {
@@ -75,8 +103,16 @@ Read_Node :: struct {
 			predicate: Maybe(string), // a switched part's state: "on" shows it when its switch is on
 			prop:      Maybe(string), // a level's prop: its body in prop_bodies.forms, its mesh the shape
 			route:     Maybe(Read_Route), // a level's road: its translation animation the spline
+			bounds:    Maybe(string), // a level's bounds quad, its mesh the quad seen from above; the host's name for it
+			trigger:   Maybe(string), // the host's name for the node's KHR_physics_rigid_bodies trigger
+			soft:      Maybe(Read_Soft), // the trigger's push and drag on the car
 		},
 	},
+}
+
+Read_Soft :: struct {
+	push: Maybe(f32), // N at full weight
+	drag: Maybe(f32), // N per m/s
 }
 
 // The timing lines, metres along the route.

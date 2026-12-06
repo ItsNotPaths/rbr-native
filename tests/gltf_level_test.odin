@@ -27,6 +27,13 @@ Breakage :: enum {
 	No_Route,
 	Position_Not_Finite,
 	Truncated,
+	Bounds_Triangle,
+	Bounds_Not_Convex,
+	Trigger_Unnamed,
+	Trigger_On_Mesh,
+	Sphere_Scaled_Unevenly,
+	Soft_Without_Drag,
+	Soft_Without_Trigger,
 }
 
 @(private = "file")
@@ -45,9 +52,21 @@ level_table :: proc() -> (table: dataset.Material_Table, bodies: dataset.Prop_Bo
 rbr_extras :: proc(key: string, value: json.Value) -> json.Object {
 	rbr := make(json.Object, context.temp_allocator)
 	rbr[key] = value
+	return extras_of(rbr)
+}
+
+@(private = "file")
+extras_of :: proc(rbr: json.Object) -> json.Object {
 	extras := make(json.Object, context.temp_allocator)
 	extras["rbr"] = rbr
 	return extras
+}
+
+@(private = "file")
+soft_object :: proc(push, drag: f64) -> json.Object {
+	soft := make(json.Object, context.temp_allocator)
+	soft["push"], soft["drag"] = json.Float(push), json.Float(drag)
+	return soft
 }
 
 @(private = "file")
@@ -58,7 +77,8 @@ primitive_of :: proc(level: ^gltf.Gltf, positions: [][3]f32, material: int) -> g
 }
 
 // A 20 m gravel square 1 m up; under it a snow wall triangle turned a quarter about up; a pig 2 m long, turned a
-// quarter; a road of three keys, start at 5 m and finish at 30.
+// quarter; a road of three keys, start at 5 m and finish at 30; a wall bounds quad; a snow bank box trigger turned a
+// quarter and stretched along its length, and a bush sphere trigger scaled by 2.
 @(private = "file")
 level_glb :: proc(breakage: Breakage) -> []u8 {
 	level: gltf.Gltf
@@ -100,8 +120,44 @@ level_glb :: proc(breakage: Breakage) -> []u8 {
 	route_node := gltf.Node{name = "road", extras = rbr_extras("route", lines)}
 	if breakage == .No_Route do route_node.extras = nil
 	append(&level.nodes, route_node)
+
+	// corners first met out of turn round the quad
+	bounds := [6][3]f32{{20, 0, -5}, {30, 0, 5}, {30, 0, -5}, {20, 0, -5}, {20, 0, 5}, {30, 0, 5}}
+	bounds_positions := bounds[:]
+	if breakage == .Bounds_Triangle do bounds_positions = bounds[:3]
+	if breakage == .Bounds_Not_Convex do bounds[4] = {28, 0, 3} // inside the first triangle
+	bounds_mesh: gltf.Mesh
+	append(&bounds_mesh.primitives, primitive_of(&level, bounds_positions, 0))
+	append(&level.meshes, bounds_mesh)
+	bounds_rbr := make(json.Object, context.temp_allocator)
+	bounds_rbr["bounds"] = json.String("wall")
+	if breakage == .Soft_Without_Trigger do bounds_rbr["soft"] = soft_object(0, 50)
+	append(&level.nodes, gltf.Node{name = "bounds", mesh = 3, translation = [3]f32{0, 0, -100}, extras = extras_of(bounds_rbr)})
+
+	bank := gltf.add_shape(&level, {type = "box", box = gltf.Box_Shape{{2, 4, 6}}})
+	bank_rbr := make(json.Object, context.temp_allocator)
+	if breakage != .Trigger_Unnamed do bank_rbr["trigger"] = json.String("snow bank")
+	bank_soft := soft_object(5000, 50)
+	if breakage == .Soft_Without_Drag do delete_key(&bank_soft, "drag")
+	bank_rbr["soft"] = bank_soft
+	append(&level.nodes, gltf.Node{name = "bank", translation = [3]f32{5, 1, -20}, rotation = quarter, scale = [3]f32{1, 1, 2}, extras = extras_of(bank_rbr)})
+	gltf.set_trigger(&level, 5, bank)
+	if breakage == .Trigger_On_Mesh {
+		on_mesh := level.nodes[5].extensions.?
+		physics := on_mesh.physics.?
+		physics.trigger.geometry = {mesh = 2}
+		on_mesh.physics = physics
+		level.nodes[5].extensions = on_mesh
+	}
+	bush := gltf.add_shape(&level, {type = "sphere", sphere = gltf.Sphere_Shape{1.5}})
+	bush_rbr := make(json.Object, context.temp_allocator)
+	bush_rbr["trigger"], bush_rbr["soft"] = json.String("bush"), soft_object(0, 50)
+	bush_scale := breakage == .Sphere_Scaled_Unevenly ? [3]f32{2, 1, 2} : [3]f32{2, 2, 2}
+	append(&level.nodes, gltf.Node{name = "bush", translation = [3]f32{-5, 1, -20}, scale = bush_scale, extras = extras_of(bush_rbr)})
+	gltf.set_trigger(&level, 6, bush)
+
 	scene: gltf.Scene
-	append(&scene.nodes, 0, 2, 3)
+	append(&scene.nodes, 0, 2, 3, 4, 5, 6)
 	if breakage == .Node_Twice do append(&scene.nodes, 1)
 	append(&level.scenes, scene)
 
@@ -160,6 +216,36 @@ a_gltf_level_reads_its_ground_props_and_road_in_the_sims_frame :: proc(test: ^te
 	testing.expect_value(test, middle.distance, 10)
 	testing.expect_value(test, level.lines.start, 5)
 	testing.expect_value(test, level.lines.finish, 30)
+
+	// the bounds quad: not ground, its corners round it in the sim's frame, 100 m along y
+	testing.expect_value(test, len(level.ground), 3)
+	testing.expect_value(test, len(level.bounds), 1)
+	if len(level.bounds) == 1 {
+		quad := level.bounds[0]
+		testing.expect_value(test, quad.name, "wall")
+		for corner in quad.corners do testing.expectf(test, abs(corner.x - 25) == 5 && abs(corner.y - 100) == 5, "bounds corner %v", corner)
+		for index in 0 ..< 4 {
+			edge := quad.corners[(index + 1) % 4] - quad.corners[index]
+			testing.expectf(test, abs(edge.x) == 10 || abs(edge.y) == 10, "corners not round the quad: %v", quad.corners)
+		}
+	}
+
+	// the snow bank: glTF's 2 x 4 x 6 m, stretched twice along glTF's z, the sim's y, and turned a quarter about up
+	testing.expect_value(test, len(level.triggers), 2)
+	if len(level.triggers) != 2 do return
+	bank := level.triggers[0]
+	testing.expect_value(test, bank.name, "snow bank")
+	testing.expect_value(test, bank.soft, Maybe(sim.Soft_Push)(sim.Soft_Push{5000, 50}))
+	box := bank.shape.(sim.Oriented_Box)
+	testing.expectf(test, linalg.distance(box.centre, [3]f32{5, 20, 1}) < 1e-5, "bank at %v", box.centre)
+	testing.expectf(test, linalg.distance(box.half_sizes, [3]f32{1, 6, 2}) < 1e-5, "bank half sizes %v", box.half_sizes)
+	testing.expectf(test, linalg.distance(box.axes[0], [3]f32{0, 1, 0}) < 1e-5, "bank x axis %v", box.axes[0])
+	bush := level.triggers[1]
+	testing.expect_value(test, bush.soft, Maybe(sim.Soft_Push)(sim.Soft_Push{0, 50}))
+	sphere := bush.shape.(sim.Trigger_Sphere)
+	testing.expect_value(test, sphere.radius, 3)
+	testing.expectf(test, linalg.distance(sphere.centre, [3]f32{-5, 20, 1}) < 1e-5, "bush at %v", sphere.centre)
+	testing.expect(test, len(level.trigger_grid.entries) > 0 && len(level.bounds_grid.entries) > 0)
 }
 
 @(test)
@@ -192,6 +278,13 @@ a_broken_gltf_level_is_refused_naming_what_broke :: proc(test: ^testing.T) {
 		.No_Route               = "no node with extras.rbr.route",
 		.Position_Not_Finite    = "vertex 1 not finite",
 		.Truncated              = "Bad_Layout",
+		.Bounds_Triangle        = "a bounds mesh of 3 corners",
+		.Bounds_Not_Convex      = "not convex",
+		.Trigger_Unnamed        = "a trigger without extras.rbr.trigger",
+		.Trigger_On_Mesh        = "a trigger on a mesh",
+		.Sphere_Scaled_Unevenly = "scaled unevenly",
+		.Soft_Without_Drag      = "without its push and drag",
+		.Soft_Without_Trigger   = "extras.rbr.soft without a trigger",
 	}
 	for breakage in Breakage {
 		if expected[breakage] == "" do continue

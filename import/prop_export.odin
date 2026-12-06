@@ -16,7 +16,10 @@ PROP_KIND_BODIES := [?]string {
 	10 = "WOODEN_FENCE_POLE",
 }
 FIXED_PROP_BODY :: "GENERIC"
-RESET_SURFACE :: 200 // a soft volume of this surface asks for a respawn
+RESET_SURFACE :: 200 // a soft volume of this surface asks for a respawn: the spectator areas
+// the original's push and drag, the same for every soft volume; its spheres never pushed
+SOFT_BOX_PUSH :: 5000 // N at full weight
+SOFT_DRAG :: 50 // N per m/s
 
 export_prop_bodies :: proc(game_directory, output_directory: string) -> Export_Error {
 	reader := Field_Reader{"physics.lsp", make([dynamic]string, context.temp_allocator)}
@@ -86,13 +89,14 @@ stage_prop_collision :: proc(stem: string, shapes: []Prop_Shape, names: ^Surface
 			}
 			entry.solid = dataset.Solid_Part{surface, shape.points}
 		}
+		name := shape.surface == RESET_SURFACE ? "spectators" : shape.name
 		switch volume in shape.volume {
 		case Prop_Box:
 			// the file gives the half sizes across, up, then along
 			half := volume.half_sizes
-			entry.soft = dataset.Soft_Volume{dataset.Soft_Box{volume.centre, {half.x, half.z, half.y}}, shape.surface == RESET_SURFACE}
+			entry.soft = dataset.Soft_Volume{dataset.Soft_Box{volume.centre, {half.x, half.z, half.y}}, name, SOFT_BOX_PUSH, SOFT_DRAG}
 		case Prop_Sphere:
-			entry.soft = dataset.Soft_Volume{dataset.Soft_Sphere{volume.centre, volume.radius}, shape.surface == RESET_SURFACE}
+			entry.soft = dataset.Soft_Volume{dataset.Soft_Sphere{volume.centre, volume.radius}, name, 0, SOFT_DRAG}
 		}
 		if entry.solid == nil && entry.soft == nil do continue
 		placements := make([]dataset.Prop_Body_Placement, len(shape.placements), context.temp_allocator)

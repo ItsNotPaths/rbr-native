@@ -4,17 +4,9 @@ import rl "vendor:raylib"
 import rlgl "vendor:raylib/rlgl"
 import sim "../vendor/gravlparty/sim/rbr"
 
-// The level's wall and penetration quads: each slab laid on the ground, its barrier edge stood up as a wall.
-BARRIER_HEIGHT :: 3.0 // m
+// The level's bounds quads laid on the ground, coloured by name; water left out.
 SLAB_LIFT :: 0.05 // m above the ground, against flicker
-WALL_KIND_COLOURS := [sim.Brake_Wall_Kind][4]u8 {
-	.Wall        = {255, 150, 0, 90},
-	.Water       = {},
-	.Penetration = {220, 0, 200, 110},
-}
-// slab triangles over corners 0, 1, 3, 2, then the barrier (corners 1 and 3) as bottom and top pairs
-SLAB_CORNERS :: [6]int{0, 1, 3, 0, 3, 2}
-BARRIER_CORNERS :: [6][2]int{{1, 0}, {3, 0}, {3, 1}, {1, 0}, {3, 1}, {1, 1}}
+SLAB_CORNERS :: [6]int{0, 1, 2, 0, 2, 3}
 
 Brake_Wall_Mesh :: struct {
 	mesh:     rl.Mesh,
@@ -22,11 +14,21 @@ Brake_Wall_Mesh :: struct {
 	unplaced: int, // quads with no ground under any corner, left out
 }
 
+bounds_colour :: proc(name: string) -> [4]u8 {
+	switch name {
+	case "wall":
+		return {255, 150, 0, 90}
+	case "penetration":
+		return {220, 0, 200, 110}
+	}
+	return {120, 120, 120, 90}
+}
+
 brake_wall_mesh :: proc(level: sim.Level) -> (walls: Brake_Wall_Mesh) {
-	quads := make([dynamic]sim.Brake_Wall_Quad, context.temp_allocator)
+	quads := make([dynamic]sim.Bounds_Quad, context.temp_allocator)
 	heights := make([dynamic][4]f32, context.temp_allocator)
-	for quad in level.brake_walls {
-		if quad.kind == .Water do continue
+	for quad in level.bounds {
+		if quad.name == "water" do continue
 		if corner_heights, placed := quad_ground_heights(level, quad).?; placed {
 			append(&quads, quad)
 			append(&heights, corner_heights)
@@ -37,34 +39,25 @@ brake_wall_mesh :: proc(level: sim.Level) -> (walls: Brake_Wall_Mesh) {
 	walls.drawn = len(quads)
 	if walls.drawn == 0 do return
 
-	count := 12 * walls.drawn
+	count := 6 * walls.drawn
 	vertices, colours := make([]f32, 3 * count), make([]u8, 4 * count)
 	vertex := 0
-	put :: proc(vertices: []f32, colours: []u8, vertex: ^int, point: [3]f32, colour: [4]u8) {
-		at := screen(point)
-		vertices[3 * vertex^], vertices[3 * vertex^ + 1], vertices[3 * vertex^ + 2] = at.x, at.y, at.z
-		colours[4 * vertex^], colours[4 * vertex^ + 1], colours[4 * vertex^ + 2], colours[4 * vertex^ + 3] = colour.r, colour.g, colour.b, colour.a
-		vertex^ += 1
-	}
 	for quad, index in quads {
-		colour := WALL_KIND_COLOURS[quad.kind]
-		corner_height := heights[index]
+		colour := bounds_colour(quad.name)
 		for corner in SLAB_CORNERS {
-			put(vertices, colours, &vertex, {quad.corners[corner].x, quad.corners[corner].y, corner_height[corner] + SLAB_LIFT}, colour)
-		}
-		for pair in BARRIER_CORNERS {
-			corner := pair[0]
-			height := corner_height[corner] + BARRIER_HEIGHT * f32(pair[1])
-			put(vertices, colours, &vertex, {quad.corners[corner].x, quad.corners[corner].y, height}, colour)
+			at := screen({quad.corners[corner].x, quad.corners[corner].y, heights[index][corner] + SLAB_LIFT})
+			vertices[3 * vertex], vertices[3 * vertex + 1], vertices[3 * vertex + 2] = at.x, at.y, at.z
+			colours[4 * vertex], colours[4 * vertex + 1], colours[4 * vertex + 2], colours[4 * vertex + 3] = colour.r, colour.g, colour.b, colour.a
+			vertex += 1
 		}
 	}
-	walls.mesh = rl.Mesh{vertexCount = i32(count), triangleCount = i32(4 * walls.drawn), vertices = raw_data(vertices), colors = raw_data(colours)}
+	walls.mesh = rl.Mesh{vertexCount = i32(count), triangleCount = i32(2 * walls.drawn), vertices = raw_data(vertices), colors = raw_data(colours)}
 	rl.UploadMesh(&walls.mesh, false)
 	return
 }
 
 // The ground under each corner; a corner off the ground takes the highest found under the others.
-quad_ground_heights :: proc(level: sim.Level, quad: sim.Brake_Wall_Quad) -> Maybe([4]f32) {
+quad_ground_heights :: proc(level: sim.Level, quad: sim.Bounds_Quad) -> Maybe([4]f32) {
 	SEARCH_TOP :: 3000 // m, above every stage
 	heights: [4]f32
 	found: [4]bool

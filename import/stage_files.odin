@@ -97,11 +97,11 @@ read_triangle :: proc(data: []u8, at, vertices, vertex_count: int) -> (triangle:
 
 // The quads the root chunk's 2D tree lists, by their first point. The points run in a strip, so a quad's corners
 // are four points from its first, not every fourth point. A stage without walls gives none.
-read_brake_walls :: proc(data: []u8, allocator := context.allocator) -> ([]sim.Brake_Wall_Quad, Read_Error) {
+read_brake_walls :: proc(data: []u8, allocator := context.allocator) -> ([]sim.Bounds_Quad, Read_Error) {
 	if !is_ground_file(data) do return nil, .Bad_Layout
 	root := int(word32(data, 4))
 	if !inside(data, root, 0x18) do return nil, .Bad_Layout
-	quads := make([dynamic]sim.Brake_Wall_Quad, allocator)
+	quads := make([dynamic]sim.Bounds_Quad, allocator)
 	if word32(data, root + 0x14) == 0 do return quads[:], .None
 	walls := root + int(word32(data, root + 0x14))
 	if !inside(data, walls, 16) do return nil, .Bad_Layout
@@ -129,11 +129,13 @@ read_brake_walls :: proc(data: []u8, allocator := context.allocator) -> ([]sim.B
 	for entry in entries {
 		first := int(entry & 0x3fff)
 		if first + 4 > point_count do return nil, .Bad_Layout
-		quad: sim.Brake_Wall_Quad
+		quad: sim.Bounds_Quad
 		for &corner, index in quad.corners {
 			corner = {transmute(f32)word32(data, points + 8 * (first + index)), transmute(f32)word32(data, points + 8 * (first + index) + 4)}
 		}
-		quad.kind = entry & 0x4000 != 0 ? .Penetration : entry & 0x8000 != 0 ? .Water : .Wall
+		// the strip's corners run 0, 1, 3, 2 round the quad
+		quad.corners[2], quad.corners[3] = quad.corners[3], quad.corners[2]
+		quad.name = entry & 0x4000 != 0 ? "penetration" : entry & 0x8000 != 0 ? "water" : "wall"
 		append(&quads, quad)
 	}
 	return quads[:], .None

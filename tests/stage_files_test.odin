@@ -6,7 +6,6 @@ import "core:slice"
 import "core:testing"
 import "../dataset"
 import importer "../import"
-import sim "../vendor/gravlparty/sim/rbr"
 
 @(test)
 ground_triangle_keeps_its_surface_data :: proc(test: ^testing.T) {
@@ -64,10 +63,11 @@ brake_walls_are_quads_of_the_strip_by_first_point :: proc(test: ^testing.T) {
 	testing.expect_value(test, error, importer.Read_Error.None)
 	testing.expect_value(test, len(quads), 2)
 	if len(quads) != 2 do return
-	testing.expect_value(test, quads[0].corners, [4][2]f32{{0, 10}, {1, 11}, {2, 12}, {3, 13}})
-	testing.expect_value(test, quads[0].kind, sim.Brake_Wall_Kind.Water)
+	// round the quad: the strip's third and fourth points swap
+	testing.expect_value(test, quads[0].corners, [4][2]f32{{0, 10}, {1, 11}, {3, 13}, {2, 12}})
+	testing.expect_value(test, quads[0].name, "water")
 	testing.expect_value(test, quads[1].corners[0], [2]f32{1, 11})
-	testing.expect_value(test, quads[1].kind, sim.Brake_Wall_Kind.Penetration)
+	testing.expect_value(test, quads[1].name, "penetration")
 
 	past := ground_file(TRIANGLE_SAMPLE, {2})
 	_, past_error := importer.read_brake_walls(past[:], context.temp_allocator)
@@ -402,7 +402,7 @@ prop_shapes_become_bodies_as_the_game_took_them :: proc(test: ^testing.T) {
 	solid, has_solid := tree.solid.?
 	testing.expect(test, has_solid && solid.surface == "Tree")
 	soft, has_soft := spectators.soft.?
-	testing.expect(test, has_soft && soft.asks_reset)
+	testing.expect(test, has_soft && soft.name == "spectators" && soft.push > 0 && soft.drag > 0)
 	testing.expect_value(test, soft.shape, dataset.Soft_Shape(dataset.Soft_Box{{0, 0, 0.7}, {4.9, 3, 1.55}}))
 	testing.expect_value(test, cone.body, "TRAFFIC_CONE") // by its name, whatever its kind
 	testing.expect_value(test, pig.body, "PIG")

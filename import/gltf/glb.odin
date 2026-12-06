@@ -47,6 +47,22 @@ Gltf :: struct {
 
 Gltf_Extensions :: struct {
 	variants: Maybe(Variants) `json:"KHR_materials_variants,omitempty"`,
+	shapes:   Maybe(Implicit_Shapes) `json:"KHR_implicit_shapes,omitempty"`,
+}
+Implicit_Shapes :: struct {
+	shapes: [dynamic]Shape,
+}
+// At the origin of the node that names it: "box" with its box, or "sphere" with its sphere.
+Shape :: struct {
+	type:   string,
+	box:    Maybe(Box_Shape) `json:",omitempty"`,
+	sphere: Maybe(Sphere_Shape) `json:",omitempty"`,
+}
+Box_Shape :: struct {
+	size: [3]f32, // full extents
+}
+Sphere_Shape :: struct {
+	radius: f32,
 }
 // Texture sets (RBR's dry, damp, wet): a variant swaps the material of the primitives that map it.
 Variants :: struct {
@@ -73,6 +89,17 @@ Node :: struct {
 Node_Extensions :: struct {
 	instancing: Maybe(Instancing) `json:"EXT_mesh_gpu_instancing,omitempty"`,
 	visibility: Maybe(Visibility) `json:"KHR_node_visibility,omitempty"`,
+	physics:    Maybe(Physics_Node) `json:"KHR_physics_rigid_bodies,omitempty"`,
+}
+Physics_Node :: struct {
+	trigger: Trigger,
+}
+// A volume that meets without pushing, on one shape or mesh.
+Trigger :: struct {
+	geometry: struct {
+		shape: Maybe(int) `json:",omitempty"`,
+		mesh:  Maybe(int) `json:",omitempty"`,
+	},
 }
 // Accessors of TRANSLATION, ROTATION and SCALE, one element per copy of the node's mesh.
 Instancing :: struct {
@@ -205,6 +232,25 @@ write_float :: proc(writer: io.Writer, value: any, _: ^json.Marshal_Options) -> 
 	if text[0] == '+' do text = text[1:]
 	_, error := io.write_string(writer, text)
 	return error
+}
+
+// The shape a trigger names; its index.
+add_shape :: proc(gltf: ^Gltf, shape: Shape) -> int {
+	use_extension(gltf, "KHR_implicit_shapes")
+	extensions := gltf.extensions.? or_else {}
+	shapes := extensions.shapes.? or_else {}
+	append(&shapes.shapes, shape)
+	extensions.shapes = shapes
+	gltf.extensions = extensions
+	return len(shapes.shapes) - 1
+}
+
+// Makes the node a trigger on the shape.
+set_trigger :: proc(gltf: ^Gltf, node, shape: int) {
+	use_extension(gltf, "KHR_physics_rigid_bodies")
+	extensions := gltf.nodes[node].extensions.? or_else {}
+	extensions.physics = Physics_Node{{geometry = {shape = shape}}}
+	gltf.nodes[node].extensions = extensions
 }
 
 use_extension :: proc(gltf: ^Gltf, name: string) {

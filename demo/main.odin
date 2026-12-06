@@ -129,7 +129,7 @@ main :: proc() {
 			rlgl.EnableBackfaceCulling()
 			if on_stage do draw_route(world.level.route_spline)
 			draw_props(world, body.position)
-			draw_soft_volumes(world.level, body.position)
+			draw_triggers(world.level, body.position)
 		} else {
 			draw_stage_models(&models, &drawing, camera, prop_moves(world), lost_props(world))
 		}
@@ -146,7 +146,7 @@ main :: proc() {
 		if on_stage {
 			along := sim.route_distance(world.level.route_spline, state.progress) - world.level.lines.start
 			draw_columns({fmt.ctprintf("%.0f m from the start", along), fmt.ctprintf("%s", surface_text(world.level, body.position))}, {260, 420}, 20, 90, 22)
-			if show_brake_walls do rl.DrawText(fmt.ctprintf("walls orange, penetration magenta (%d drawn, %d off the ground)", brake_walls.drawn, brake_walls.unplaced), 20, 118, 18, rl.BLACK)
+			if show_brake_walls do rl.DrawText(fmt.ctprintf("bounds: walls orange, penetration magenta, others grey (%d drawn, %d off the ground)", brake_walls.drawn, brake_walls.unplaced), 20, 118, 18, rl.BLACK)
 		}
 		rl.DrawText("press any pad button to use the pad   stick/arrows steer  RT/W throttle  LT/S brake  LB RB/Q E shift  A/shift clutch  B/space handbrake  R reset  H hit  right stick look round  C collision  X crash test (test ground)  T timing  B brake walls  F free camera (WASD QE, shift fast, right mouse look; the pad still drives)", 20, 60, 18, rl.DARKGRAY)
 		if replay, running := crash.?; running do rl.DrawText(fmt.ctprintf("crash test at 50 mph, 45 degrees to the wall: %.1f of %.0f s", replay.time, CRASH_RUN_TIME), 20, 150, 26, rl.MAROON)
@@ -158,13 +158,20 @@ main :: proc() {
 	}
 }
 
-// The demo's rule: out past a wall, into a practice stage's penetration bound or into a spectator area, respawns.
+SPECTATORS :: "spectators"
+
+// The demo's rule: into a wall or a practice stage's penetration bound, or into a spectator area, respawns.
 answer_events :: proc(world: ^sim.Sim, events: sim.Events) {
 	for index in 0 ..< events.count {
-		switch _ in events.list[index] {
-		case sim.Barrier_Crossed, sim.Penetration_Entered, sim.Spectator_Area_Entered:
-			sim.request_respawn(&world.car_state.recovery)
+		respawns := false
+		switch event in events.list[index] {
+		case sim.Bounds_Entered:
+			name := world.level.bounds[event.quad].name
+			respawns = name == "wall" || name == "penetration"
+		case sim.Trigger_Entered:
+			respawns = world.level.triggers[event.trigger].name == SPECTATORS
 		}
+		if respawns do sim.request_respawn(&world.car_state.recovery)
 	}
 }
 
