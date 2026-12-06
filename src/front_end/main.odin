@@ -124,7 +124,7 @@ drive :: proc(setup: host.Session_Setup, surface: string, data_folder: string) {
 
 	car_cameras, cameras_error := dataset_loader.load_car_cameras(fmt.tprintf("%s/cars/%s/cameras.forms", setup.assets, setup.car))
 	if cameras_error.problem != "" do exit_with(cameras_error.problem)
-	mode := camera.Mode.Dashboard // the original's first
+	driving_camera := camera.Driving_Camera{mode = .Dashboard} // the original's first
 	screen_camera := rl.Camera3D{projection = .PERSPECTIVE}
 	ground := ground_mesh(world.level)
 	ground_material := rl.LoadMaterialDefault()
@@ -164,7 +164,7 @@ drive :: proc(setup: host.Session_Setup, surface: string, data_folder: string) {
 		if rl.IsKeyPressed(.T) do diagnostics.shown = !diagnostics.shown
 		if rl.IsKeyPressed(.B) do show_brake_walls = !show_brake_walls
 		if rl.IsKeyPressed(.F) do free_camera = nil if flying else free_camera_from(screen_camera)
-		if rl.IsKeyPressed(.V) || pad_button_pressed(pad, .RIGHT_FACE_UP) do mode = camera.next_mode(mode)
+		if rl.IsKeyPressed(.V) || pad_button_pressed(pad, .RIGHT_FACE_UP) do camera.next_mode(&driving_camera)
 		if rl.IsKeyPressed(.H) do strike(session)
 		if replay, running := crash.?; running do crash = advance_crash(replay, frame_time)
 		if rl.IsKeyPressed(.X) && gltf_level {
@@ -173,6 +173,7 @@ drive :: proc(setup: host.Session_Setup, surface: string, data_folder: string) {
 		}
 		if rl.IsKeyPressed(.R) {
 			restart_or_exit(session)
+			camera.car_moved(&driving_camera)
 			steering = 0
 			record_reset(&recorder)
 		}
@@ -180,7 +181,7 @@ drive :: proc(setup: host.Session_Setup, surface: string, data_folder: string) {
 		body := state.body
 		forward := linalg.quaternion_mul_vector3(body.orientation, [3]f32{0, -1, 0})
 		pose := camera.Car_Pose{body, session.placement.centre_of_gravity, session.passengers[session.seat].head_position}
-		view := camera.car_view(mode, car_cameras, pose, look_stick(pad))
+		view := camera.camera_view(&driving_camera, car_cameras, pose, look_stick(pad), world.level, frame_time)
 		free, free_flying := &free_camera.?
 		if free_flying {
 			update_free_camera(free, frame_time)
