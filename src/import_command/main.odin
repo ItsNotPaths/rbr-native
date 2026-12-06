@@ -18,6 +18,11 @@ main :: proc() {
 		error := export.procedure(os.args[1], os.args[2])
 		fmt.printfln("%s: %v", export.name, error)
 		failed ||= error != .None
+		free_all(context.temp_allocator)
+	}
+	if !failed && !importer.write_dataset_version(os.args[2]) {
+		log.warn("the dataset version will not write")
+		failed = true
 	}
 	log.destroy_console_logger(logger)
 	if failed do os.exit(1)

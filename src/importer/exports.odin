@@ -32,6 +32,11 @@ EXPORTS :: [?]Export {
 	{"car physics", export_car_physics},
 }
 
+// The stamp an import gets once every export is written.
+write_dataset_version :: proc(output_directory: string) -> bool {
+	return write_file_whole(path_join(output_directory, dataset.DATASET_VERSION_FILE), transmute([]u8)fmt.tprintf("%d\n", dataset.DATASET_VERSION))
+}
+
 // (hole car-physics-import :tags physics :sev unchecked :needs (rbz-reader lsp-reader)) physics.rbz and the exe to cars/<car>/car.forms, the values shared by every surface, and <surface>.forms, its own values then (from "car.forms" :car); tyres.forms, the seven tyre types. Keys are the sim's field names in kebab case, SI units; the exe's values first, the files over them, as the game took them.
 export_car_physics :: proc(game_directory, output_directory: string) -> Export_Error {
 	archive, archive_error := read_rbz(path_join(game_directory, "physics.rbz"), context.temp_allocator)
