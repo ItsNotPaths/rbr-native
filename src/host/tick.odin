@@ -56,6 +56,22 @@ fold_seen_damage :: proc(session: ^Session) {
 	}
 }
 
+// Each seated car's world hits of the last step, kept for its sounds.
+gather_heard_hits :: proc(session: ^Session) {
+	for &held, seat in session.world.seats {
+		entry, seated := &held.?
+		if !seated do continue
+		drive := (&entry.report.driven.?) or_continue
+		for hit in drive.hits.list[:drive.hits.count] do sim.list_hit(&session.heard_hits[seat], hit)
+	}
+}
+
+// The seat's hits gathered since the last take; the list starts again.
+take_heard_hits :: proc(session: ^Session, seat: int) -> sim.Hit_List {
+	defer session.heard_hits[seat] = {}
+	return session.heard_hits[seat]
+}
+
 // s on the world clock
 session_time :: proc(session: ^Session) -> f64 {
 	return f64(session.world.ticks) * sim.STEP_TIME

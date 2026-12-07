@@ -76,6 +76,7 @@ step_shown :: proc(session: ^Session, controls: Seat_Controls, ordered: bool) ->
 	}
 	events := sim.step(session.world, inputs)
 	fold_seen_damage(session)
+	gather_heard_hits(session)
 	step_passengers(session)
 	return events
 }
