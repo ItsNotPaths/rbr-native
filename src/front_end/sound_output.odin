@@ -123,6 +123,18 @@ restart_codriver :: proc(car_sound: ^Car_Sound, session: ^host.Session) {
 	if codriver, has_codriver := &car_sound.codriver.?; has_codriver do codriver.codriver = sound.start_codriver(codriver.calls, route_distance(session))
 }
 
+// The damage the co-driver tells of, as the game sensed it.
+@(private = "file")
+damage_calls :: proc(seat: sim.Car_Seat) -> (calls: bit_set[dataset.Damage_Call]) {
+	health, state := seat.state.drivetrain_health, seat.state
+	if health.battery <= 0.5 do calls += {.Battery_Flat}
+	if !health.brakes do calls += {.Brakes_Lost}
+	if state.engine.jacket.temperature > 120 + 273.15 do calls += {.Coolant_Hot}
+	if state.damage.electrics_dead do calls += {.Engine_Fire}
+	if !health.gearbox do calls += {.Gearbox_Broken}
+	return
+}
+
 // m along the stage's route the local car is
 @(private = "file")
 route_distance :: proc(session: ^host.Session) -> f32 {
@@ -145,7 +157,10 @@ feed_car_sound :: proc(car_sound: ^Car_Sound, session: ^host.Session, eye, ahead
 	noise.impacts = impacts
 	car_sound.mixer.listener = {eye, linalg.normalize(linalg.cross(ahead, up))}
 	codriver, has_codriver := &car_sound.codriver.?
-	if has_codriver do sound.reach_calls(&codriver.codriver, codriver.bank, route_distance(session), linalg.length(seat.state.body.velocity))
+	if has_codriver {
+		sound.reach_calls(&codriver.codriver, codriver.bank, route_distance(session), linalg.length(seat.state.body.velocity))
+		sound.tell_damage(&codriver.codriver, codriver.bank, damage_calls(seat^))
+	}
 
 	frames := audio_frames_wanted(car_sound.audio)
 	if frames == nil do return

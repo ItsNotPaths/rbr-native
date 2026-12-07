@@ -109,3 +109,19 @@ codriver_drops_notes_passed_or_reached_slowly :: proc(test: ^testing.T) {
 	late := sound.start_codriver(passed.calls, 120)
 	testing.expect_value(test, late.next, 1)
 }
+
+@(test)
+codriver_tells_each_damage_once_ahead_of_the_notes :: proc(test: ^testing.T) {
+	defer free_all(context.temp_allocator)
+	bank: sound.Codriver_Bank
+	codriver := test_codriver(&bank)
+	defer delete(codriver.waiting)
+	sound.reach_calls(&codriver, &bank, 55, 12) // LEFT 100 waiting
+	sound.tell_damage(&codriver, &bank, {.Brakes_Lost})
+	sound.tell_damage(&codriver, &bank, {.Brakes_Lost, .Gearbox_Broken})
+	testing.expect_value(test, len(codriver.waiting), 4)
+	testing.expect(test, codriver.waiting[0] == &bank.damage_calls[.Brakes_Lost])
+	testing.expect(test, codriver.waiting[1] == &bank.damage_calls[.Gearbox_Broken])
+	sound.tell_damage(&codriver, &bank, {.Brakes_Lost, .Gearbox_Broken})
+	testing.expect_value(test, len(codriver.waiting), 4)
+}

@@ -10,14 +10,17 @@ MOST_WAITING_WORDS :: 10 // a word past them is dropped
 
 // The co-driver's words, every take decoded.
 Codriver_Bank :: struct {
-	words: map[string][]Clip,
+	words:        map[string][]Clip,
+	damage_calls: [dataset.Damage_Call]Clip,
 }
 
 // The co-driver on one stage: the calls still ahead, the words waiting to be said and the one being said.
 Codriver :: struct {
 	calls:    []dataset.Pacenote,
 	next:     int, // the first call not yet reached
-	waiting:  [dynamic]^Clip,
+	waiting:  [dynamic]^Clip, // damage calls first
+	urgent:   int, // damage calls at the front of waiting
+	said:     bit_set[dataset.Damage_Call], // this stage
 	speaking: Maybe(Shot),
 	random:   Random,
 }
@@ -37,7 +40,23 @@ load_codriver_bank :: proc(assets: string, allocator := context.allocator) -> (b
 		}
 		bank.words[word.name] = takes
 	}
+	for path, call in words.damage_calls {
+		full := fmt.tprintf("%s/sound/%s", assets, path)
+		error: Ogg_Error
+		bank.damage_calls[call], error = load_ogg(full, allocator)
+		if error != .None do return bank, fmt.aprintf("%s: %v", full, error, allocator = allocator)
+	}
 	return
+}
+
+// The damage the car has: each call said once a stage, ahead of the pacenotes waiting.
+tell_damage :: proc(codriver: ^Codriver, bank: ^Codriver_Bank, damage: bit_set[dataset.Damage_Call]) {
+	for call in damage - codriver.said {
+		codriver.said += {call}
+		if len(codriver.waiting) == MOST_WAITING_WORDS do continue
+		inject_at(&codriver.waiting, codriver.urgent, &bank.damage_calls[call])
+		codriver.urgent += 1
+	}
 }
 
 // The calls from where the car stands on; those behind it are never said.
@@ -79,6 +98,7 @@ mix_codriver :: proc(codriver: ^Codriver, mixer: ^Mixer, frames: []f32) {
 		if codriver.speaking == nil {
 			if len(codriver.waiting) == 0 do break
 			codriver.speaking = Shot{clip = pop_front(&codriver.waiting), pitch = 1}
+			codriver.urgent = max(codriver.urgent - 1, 0)
 		}
 		shot := &codriver.speaking.?
 		step := f64(shot.clip.rate) / OUTPUT_RATE
