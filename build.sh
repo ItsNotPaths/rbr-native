@@ -86,7 +86,7 @@ cmake -S vendor/glslang -B vendor/glslang/build -G Ninja -DCMAKE_BUILD_TYPE=Rele
 	-DENABLE_HLSL=OFF -DBUILD_SHARED_LIBS=OFF $compilers >/dev/null
 ninja -C vendor/glslang/build glslang-standalone >/dev/null
 # shellcheck disable=SC2086
-(cd vendor/gravlparty/sim && zig build $world_flags)
+(cd vendor/gravlparty/sim/world && zig build $world_flags)
 mkdir -p build/shaders
 # stb_vorbis for the speech and music: Odin's tree has its source and the Windows library, not always the Unix archive
 stb_library="$(odin root)/vendor/stb/lib/stb_vorbis.a"
