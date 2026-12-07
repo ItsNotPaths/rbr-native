@@ -66,6 +66,7 @@ start_codriver :: proc(calls: []dataset.Pacenote, distance: f32) -> (codriver: C
 	return
 }
 
+// (hole codriver-lead-time :tags sound :sev unported) CALL_LEAD fixed at 4 s; the original's menu ran 0.5 to 8 s.
 // The calls the car has reached by distance and speed, m and m/s, put in line word by word. A note the car is past
 // is never said, nor one reached slower than CALL_SLOWEST; one said on passing is said once the car is past it.
 reach_calls :: proc(codriver: ^Codriver, bank: ^Codriver_Bank, distance, speed: f32) {

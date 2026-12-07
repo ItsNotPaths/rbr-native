@@ -56,6 +56,7 @@ set_engine :: proc(voice: ^Engine_Voice, speed, throttle: f32, fire: [ENGINE_CYL
 }
 
 // out filled with the engine, compressed and filtered as the camera hears it.
+// (hole engine-echo :tags sound :sev unported) no delayed left and right copies scaled by the distance to walls.
 fill_engine :: proc(voice: ^Engine_Voice, out: []f32, inside: bool) {
 	fill_engine_firings(voice, out)
 	drive := 1 + f32(min(voice.rpm, COMPRESSOR_RPM)) / COMPRESSOR_RPM + 0.005 * f32(voice.load)

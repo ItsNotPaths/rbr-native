@@ -96,6 +96,7 @@ read_music_choices :: proc(entries: []Audio_Entry, reader: ^Field_Reader) -> (ch
 	return
 }
 
+// (hole codriver-languages :tags sound :sev unported) English only; the other six languages left out.
 // The English co-driver's words: each note of CoDriver.ini and each distance of Numbers.ini, with the takes it
 // lists that audio.dat has. The game's English lists PLUS and MINUS with no files; a word left without takes is
 // left out.

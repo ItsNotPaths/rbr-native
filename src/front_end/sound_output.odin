@@ -146,6 +146,11 @@ close_car_sound :: proc(car_sound: ^Car_Sound) {
 }
 
 // The frame's samples, enough to keep the device SOUND_AHEAD ahead, heard from the camera.
+// (hole countdown-calls :tags sound :sev unported) no three, two, one, go before the start.
+// (hole ambient-wind :tags sound :sev unported) no wind loop.
+// (hole ambient-rain :tags sound :sev unported) no rain voices on wet stages.
+// (hole ambient-birds :tags sound :sev unported) no birds with the camera over 50 m from the car.
+// (hole rescue-helicopter :tags sound :sev unported) no helicopter loops.
 feed_car_sound :: proc(car_sound: ^Car_Sound, session: ^host.Session, eye, ahead, up: [3]f32, inside: bool, frame_time: f32) {
 	seat := host.local_car(session)
 	steps := int(session.world.ticks - car_sound.ticks)

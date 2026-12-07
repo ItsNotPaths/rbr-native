@@ -93,6 +93,7 @@ open_menu :: proc(setup: host.Session_Setup) -> (menu: Menu) {
 	menu.labels[.Road] = slice.enumerated_array(&dataset.ROAD_SURFACE_NAMES)
 	menu.labels[.Main], menu.labels[.Sound] = MAIN_ROWS, VOLUME_ROWS
 	menu.details[.Sound] = make([]string, len(VOLUME_ROWS))
+	// (hole settings-file :tags sound :sev missing-system) volumes kept for the run only; no settings file.
 	menu.volumes = sound.DEFAULT_VOLUMES
 	stage, staged := setup.stage.?
 	menu.cursors = {
@@ -120,6 +121,7 @@ menu_pick :: proc(menu: ^Menu) -> host.Session_Setup {
 }
 
 // Until a pick that drives; false when the window closes or the player leaves the first screen.
+// (hole menu-clicks :tags sound :sev unported) no cursor and pick sounds.
 menu_screen :: proc(gpu: ^Gpu, input: ^Input, menu: ^Menu, audio: Maybe(Audio)) -> bool {
 	music := open_menu_music(menu.assets)
 	defer if track, has_track := &music.?; has_track do sound.close_music(track)
@@ -155,6 +157,7 @@ menu_screen :: proc(gpu: ^Gpu, input: ^Input, menu: ^Menu, audio: Maybe(Audio)) 
 	return false
 }
 
+// (hole service-replay-music :tags sound :sev missing-system) service park and replay music unplayed; no such screens.
 // The game's menu track from sound/music.forms; none without it, and the menu is silent.
 @(private = "file")
 open_menu_music :: proc(assets: string) -> Maybe(sound.Music) {

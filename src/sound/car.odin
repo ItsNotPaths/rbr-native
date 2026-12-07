@@ -149,6 +149,11 @@ start_car_voices :: proc(bank: ^Car_Bank) -> (voices: Car_Voices) {
 	return
 }
 
+// (hole wiper-sound :tags sound :sev unported) no wiper motor or up and down strokes; cockpit and bonnet views only.
+// (hole engine-fire-sound :tags sound :sev unported) no Fire.wav loop on a burning engine.
+// (hole cooler-leak-sound :tags sound :sev unported) no loop for a broken cooler; its leak writer is not traced.
+// (hole offroad-sound :tags sound :sev unported) no Offroad 01-07 hits on the off-road surface ids.
+// (hole ignition-sound :tags sound :sev unported) no ignition.wav on the starter; the original may never play it.
 // The car's frame: every voice's samples added into the stereo frames, heard from the mixer's listener, from
 // inside the car or out.
 mix_car :: proc(voices: ^Car_Voices, bank: ^Car_Bank, mixer: ^Mixer, noise: Car_Noise, inside: bool, frames: []f32, frame_time: f32) {
@@ -238,6 +243,7 @@ mix_transmission :: proc(voices: ^Car_Voices, bank: ^Car_Bank, mixer: ^Mixer, tr
 	play_shot(mixer, {clip = clip, pitch = 1, gain = gain, placement = {mixer.listener.position, 1}})
 }
 
+// (hole suspension-squeak :tags sound :sev unported) no squeaks; the original's caller is not traced.
 // The suspension knocking into its bump rubber, heard inside the car; a broken drive shaft clunking once a wheel turn.
 @(private = "file")
 shake_corners :: proc(voices: ^Car_Voices, bank: ^Car_Bank, mixer: ^Mixer, corners: [CORNERS]Corner_Noise, inside: bool, frame_time: f32) {
@@ -301,6 +307,7 @@ pop_mixture :: proc(rpm, pedal: f32) -> f32 {
 	return 1
 }
 
+// (hole pop-bursts :tags sound :sev unported) single pops only; the burst patterns sit in four exe tables.
 @(private = "file")
 pop :: proc(random: ^Random, bank: ^Car_Bank, mixer: ^Mixer, position: [3]f32, strength: f32) {
 	count := u32(len(bank.pops))
