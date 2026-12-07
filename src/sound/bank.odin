@@ -21,6 +21,10 @@ Car_Bank :: struct {
 	whine_volumes:   [2]f32, // the gearbox's, the final drive's
 	gear_changes:    []Clip,
 	dog_rings:       []Clip,
+	pops:            []Clip,
+	pop_volume:      f32,
+	bangs:           []Clip,
+	bang_volume:     f32,
 	impacts:         []Clip,
 	impact_volume:   f32,
 	screams:         []Clip,
@@ -69,6 +73,9 @@ load_car_bank :: proc(assets, car: string, surface_names: []string, allocator :=
 	if bank.grit, problem = clips(folder, sounds.grit, allocator); problem != "" do return
 	if bank.gear_changes, problem = clips(folder, sounds.gear_changes, allocator); problem != "" do return
 	if bank.dog_rings, problem = clips(folder, sounds.dog_rings, allocator); problem != "" do return
+	if bank.pops, problem = clips(folder, sounds.pops, allocator); problem != "" do return
+	if bank.bangs, problem = clips(folder, sounds.bangs, allocator); problem != "" do return
+	bank.pop_volume, bank.bang_volume = sounds.pop_volume, sounds.bang_volume
 	if bank.impacts, problem = clips(folder, sounds.impacts, allocator); problem != "" do return
 	if bank.screams, problem = clips(folder, sounds.screams, allocator); problem != "" do return
 	bank.impact_volume, bank.scream_volume = sounds.impact_volume, sounds.scream_volume

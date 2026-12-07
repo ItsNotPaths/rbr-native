@@ -33,6 +33,17 @@ BLOW_OFF_AGAIN :: 4000.0 / OUTPUT_RATE // s
 BLOW_OFF_CUT :: 10025 // Hz at full loudness
 BLOW_OFF_DAMPING :: 0.945
 BLOW_OFF_NEAR :: 40
+// the exhaust: unburnt fuel gathers from cut cylinders and from a pedal lifted below what the rpm runs on, and goes off
+// at a roll each 0.1 s; the more of it, the harder the pop
+POP_POLL :: 0.1 // s
+POP_PER_FUEL :: 50 // strength per kg, to 1
+POP_CHANCE_PER_FUEL :: 1000
+POP_MOST_CHANCE :: 0.9
+POP_FIRST_ROLL :: 40 // the chance's growth per s since the last pop, to 1
+POP_RICH :: 0.0005 // kg more from a cylinder event twice as rich or richer
+POP_STRONG :: 0.8 // past it a pop picks past the first four
+BANG_STRENGTH :: 0.9
+POP_NEAR :: 50
 GEAR_CHANGE_GAIN :: 0.9
 DOG_RING_GAIN :: 0.7 // at the clutch fully engaged
 
@@ -44,6 +55,7 @@ Car_Noise :: struct {
 	fire:         [ENGINE_CYLINDERS]bool,
 	turbo:        Maybe(Turbo_Noise), // none without a turbo
 	blow_off:     f32, // kg/s the blow-off valve vents
+	cylinder_air: f32, // kg a cylinder draws in a cycle, the mean of the four
 	wheels:       [CORNERS]Maybe(Wheel_Noise), // none off the ground
 	transmission: Transmission_Noise,
 	impacts:      []Impact_Noise, // since the last frame
@@ -90,6 +102,7 @@ Car_Voices :: struct {
 	rattle:  f32, // s toward the next dog ring
 	spots:   [dynamic]Impact_Spot, // hits still sounding
 	venting: Blow_Off_Voice,
+	exhaust: Exhaust_Voice,
 	scream:  f32, // s left of the crew's cry
 	wheels:  [CORNERS]Wheel_Voice,
 	random:  Random,
@@ -137,6 +150,7 @@ mix_car :: proc(voices: ^Car_Voices, bank: ^Car_Bank, mixer: ^Mixer, noise: Car_
 	}
 
 	vent_blow_off(&voices.venting, bank, mixer, noise.position, noise.blow_off, frame_time)
+	burn_exhaust(&voices.exhaust, &voices.random, bank, mixer, noise, frame_time)
 	if inside do mix_transmission(voices, bank, mixer, noise.transmission, mono, frames, frame_time)
 	hear_impacts(voices, bank, mixer, noise.impacts, inside, frame_time)
 
@@ -192,6 +206,65 @@ mix_transmission :: proc(voices: ^Car_Voices, bank: ^Car_Bank, mixer: ^Mixer, tr
 	clip := &bank.dog_rings[next_random(&voices.random) % u32(len(bank.dog_rings))]
 	gain := DOG_RING_GAIN * transmission.clutch_engaged * mixer.volumes.effects
 	play_shot(mixer, {clip = clip, pitch = 1, gain = gain, placement = {mixer.listener.position, 1}})
+}
+
+Exhaust_Voice :: struct {
+	fuel:     f32, // kg unburnt
+	since:    f32, // s since the last pop
+	poll:     f32, // the since the next roll is at
+	firings:  f32, // cylinder events due, the fraction left
+	cylinder: int, // the one next
+}
+
+@(private = "file")
+burn_exhaust :: proc(voice: ^Exhaust_Voice, random: ^Random, bank: ^Car_Bank, mixer: ^Mixer, noise: Car_Noise, frame_time: f32) {
+	rpm := noise.engine_speed * 30 / math.PI
+	rich := pop_mixture(rpm, noise.throttle)
+	voice.firings += rpm * FIRINGS_PER_RPM * frame_time
+	for ; voice.firings >= 1; voice.firings -= 1 {
+		fired := noise.fire[voice.cylinder]
+		voice.cylinder = (voice.cylinder + 1) % ENGINE_CYLINDERS
+		fuel := 0.1 * noise.cylinder_air
+		if fired && rich <= 1 do continue
+		voice.fuel += fired ? fuel * rich - fuel : fuel * rich
+		if rich >= 2 do voice.fuel += POP_RICH
+	}
+	if voice.fuel == 0 do return
+	if voice.poll < voice.since {
+		chance := min(POP_MOST_CHANCE, voice.fuel * POP_CHANCE_PER_FUEL) * min(1, voice.since * POP_FIRST_ROLL)
+		voice.poll += POP_POLL
+		if f32(next_random(random) % 100001) * 1e-5 < chance {
+			pop(random, bank, mixer, noise.position, min(1, voice.fuel * POP_PER_FUEL))
+			voice^ = {firings = voice.firings, cylinder = voice.cylinder}
+			return
+		}
+	}
+	voice.since += frame_time
+}
+
+// How rich the cylinders run: rich past what burns when the pedal sits well below what the rpm runs on, as on a lift
+// at high rpm; none below 500 rpm.
+@(private = "file")
+pop_mixture :: proc(rpm, pedal: f32) -> f32 {
+	if rpm < 500 do return 0
+	away := pedal - clamp((rpm - 3500) / 4500, 0, 1)
+	if away < -0.4 do return 1 - 10 * away
+	if away > 0.4 do return 1 + 0.2 * away
+	return 1
+}
+
+@(private = "file")
+pop :: proc(random: ^Random, bank: ^Car_Bank, mixer: ^Mixer, position: [3]f32, strength: f32) {
+	count := u32(len(bank.pops))
+	if count > 4 {
+		pick := strength > POP_STRONG ? next_random(random) % (count - 4) + 4 : next_random(random) % count
+		shot := Shot{clip = &bank.pops[pick], pitch = strength * 0.5 + 0.75, gain = bank.pop_volume * mixer.volumes.effects, placement = {position, POP_NEAR}}
+		play_shot_alone(mixer, shot, bank.pops)
+	}
+	if strength > BANG_STRENGTH && len(bank.bangs) > 0 {
+		shot := Shot{clip = &bank.bangs[next_random(random) % u32(len(bank.bangs))], pitch = 1, gain = bank.bang_volume * mixer.volumes.effects, placement = {position, POP_NEAR}}
+		play_shot_alone(mixer, shot, bank.bangs)
+	}
 }
 
 // A burst of the blow-off valve starts when its flow at least doubles, and hisses until it shuts.

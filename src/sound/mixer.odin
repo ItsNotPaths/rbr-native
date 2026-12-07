@@ -49,6 +49,15 @@ play_shot :: proc(mixer: ^Mixer, shot: Shot) {
 	if len(mixer.shots) < MOST_SHOTS do append(&mixer.shots, shot)
 }
 
+// A shot that stops the one before it of the same clips.
+play_shot_alone :: proc(mixer: ^Mixer, shot: Shot, clips: []Clip) {
+	for index := len(mixer.shots) - 1; index >= 0; index -= 1 {
+		playing := mixer.shots[index].clip
+		if len(clips) > 0 && playing >= &clips[0] && playing <= &clips[len(clips) - 1] do unordered_remove(&mixer.shots, index)
+	}
+	play_shot(mixer, shot)
+}
+
 // Each shot added into the stereo frames; a finished one leaves.
 mix_shots :: proc(mixer: ^Mixer, frames: []f32) {
 	mono := make([]f32, len(frames) / 2, context.temp_allocator)

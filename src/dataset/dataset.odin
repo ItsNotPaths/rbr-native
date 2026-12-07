@@ -319,6 +319,10 @@ Car_Sounds :: struct {
 	impact_volume:            f32,
 	screams:                  []string, // the crew's, on the hardest hits
 	scream_volume:            f32,
+	pops:                     []string, // the exhaust's, the quietest first: a strong pop picks past the first four
+	pop_volume:               f32,
+	bangs:                    []string, // the exhaust's backfires
+	bang_volume:              f32,
 }
 Car_Engine_Sound :: struct {
 	car:    string, // cars/<car>
@@ -350,5 +354,5 @@ Codriver_Word :: struct {
 }
 
 // Bumped whenever rbr-import's output changes shape; an install stamped with another number imports again.
-DATASET_VERSION :: 10
+DATASET_VERSION :: 11
 DATASET_VERSION_FILE :: "dataset_version"
