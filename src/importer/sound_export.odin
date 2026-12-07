@@ -138,12 +138,12 @@ read_codriver_words :: proc(entries: []Audio_Entry, reader: ^Field_Reader) -> da
 	return codriver
 }
 
-// the game's table of damage calls to the files said, its fire call the broken suspension's
+// the damage calls to the files said; the game said sus_broke for a fire, fixed here
 DAMAGE_CALL_FILES := [dataset.Damage_Call]string {
 	.Battery_Flat   = "batterys_flat",
 	.Brakes_Lost    = "wv_lost_brakes",
 	.Coolant_Hot    = "water_temp",
-	.Engine_Fire    = "sus_broke",
+	.Engine_Fire    = "weve_got_fire",
 	.Gearbox_Broken = "gearbox_broke",
 }
 
