@@ -333,6 +333,17 @@ Car_Engine_Sound :: struct {
 	engine: string, // sound/engines/<engine>
 }
 
+// stages/<stage>/water.forms: the flat water a wheel splashes through, in the stage's frame (metres, Z up). Standing
+// water (rivers, lakes, fords) is always there, puddles only on a wet stage. Nothing pushes on a wheel in it.
+Stage_Water :: struct {
+	standing: []Water_Plane,
+	puddles:  []Water_Plane,
+}
+Water_Plane :: struct {
+	corners: [4][2]f32, // round it, clockwise seen from above
+	height:  f32, // m of the surface
+}
+
 // stages/<stage>/pacenotes.forms: what the co-driver says along the route, each call words of sound/codriver.forms.
 Stage_Pacenotes :: struct {
 	calls: []Pacenote,
@@ -365,5 +376,5 @@ Music_Choices :: struct {
 }
 
 // Bumped whenever rbr-import's output changes shape; an install stamped with another number imports again.
-DATASET_VERSION :: 12
+DATASET_VERSION :: 13
 DATASET_VERSION_FILE :: "dataset_version"

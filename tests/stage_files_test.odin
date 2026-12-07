@@ -412,3 +412,41 @@ prop_shapes_become_bodies_as_the_game_took_them :: proc(test: ^testing.T) {
 	_, unnamed_error := importer.stage_prop_collision("stage", unnamed, &names)
 	testing.expect_value(test, unnamed_error, importer.Export_Error.Bad_Input)
 }
+
+// A ground file with planes in its standing water list, each flat at its height unless tilted.
+water_file :: proc(heights: []f32, tilted := false) -> [dynamic]u8 {
+	data := ground_file(TRIANGLE_SAMPLE, nil)
+	offset := u32(len(data) - ROOT_AT)
+	for height, index in heights {
+		for corner in 0 ..< 4 {
+			put_f32(&data, f32(corner), f32(index), tilted && corner == 3 ? height + 1 : height, 0)
+		}
+	}
+	endian.put_u32(data[ROOT_AT + 0x20:], .Little, u32(len(heights)))
+	endian.put_u32(data[ROOT_AT + 0x24:], .Little, offset)
+	return data
+}
+
+@(test)
+water_planes_read_last_first_and_refuse :: proc(test: ^testing.T) {
+	defer free_all(context.temp_allocator)
+	data := water_file({1, 2})
+	water, error := importer.read_water_planes(data[:], context.temp_allocator)
+	testing.expect_value(test, error, importer.Read_Error.None)
+	testing.expect_value(test, len(water.standing), 2)
+	testing.expect_value(test, len(water.puddles), 0)
+	if len(water.standing) == 2 {
+		testing.expect_value(test, water.standing[0].height, 2) // the game tried the last first
+		testing.expect_value(test, water.standing[1].corners[3], [2]f32{3, 0})
+	}
+	tilted := water_file({1}, tilted = true)
+	_, tilted_error := importer.read_water_planes(tilted[:], context.temp_allocator)
+	testing.expect_value(test, tilted_error, importer.Read_Error.Bad_Layout)
+	cut := water_file({1})
+	_, cut_error := importer.read_water_planes(cut[:len(cut) - 4], context.temp_allocator)
+	testing.expect_value(test, cut_error, importer.Read_Error.Bad_Layout)
+	many := water_file({1})
+	endian.put_u32(many[ROOT_AT + 0x20:], .Little, 0x201)
+	_, many_error := importer.read_water_planes(many[:], context.temp_allocator)
+	testing.expect_value(test, many_error, importer.Read_Error.Too_Large)
+}

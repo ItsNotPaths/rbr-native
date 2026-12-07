@@ -12,7 +12,7 @@ import "../gltf"
 
 UNDEFINED_SURFACE :: 0 // the surface id the game fell back to
 
-// (hole level-export :tags level :sev unchecked :needs (glb-writer)) each Maps/<stage>.col, .mat, .trk and .dls to stages/<stage>/: collision.glb (the ground, every triangle with its surface maps, uvs and weights; the scene's extras.rbr the stage's name, road and conditions, by the exe's switches on the stage's number and its file's letter), surfaces.forms (the maps of each wetness and wear, by surface name), route.forms (spline, timing lines, brake wall quads), prop_collision.forms (the .trk's prop shapes and placements), pacenotes.forms (the co-driver's calls). The root chunk's two record arrays (flat quads a wheel stands on) are not exported yet.
+// (hole level-export :tags level :sev unchecked :needs (glb-writer)) each Maps/<stage>.col, .mat, .trk and .dls to stages/<stage>/: collision.glb (the ground, every triangle with its surface maps, uvs and weights; the scene's extras.rbr the stage's name, road and conditions, by the exe's switches on the stage's number and its file's letter), surfaces.forms (the maps of each wetness and wear, by surface name), route.forms (spline, timing lines, brake wall quads), prop_collision.forms (the .trk's prop shapes and placements), pacenotes.forms (the co-driver's calls), water.forms (the water planes a wheel splashes through). The root chunk's two record arrays (flat quads a wheel stands on) are not exported yet.
 export_levels :: proc(game_directory, output_directory: string, progress: ^Export_Progress) -> Export_Error {
 	run, has_run := open_game_exe(game_directory)
 	if !has_run do return .Bad_Input
@@ -62,6 +62,8 @@ export_level :: proc(stem, folder: string, names: ^Surface_Names, namer: Pacenot
 	if len(ground) == 0 do return stage_problem(stem, "col ground", .Missing)
 	walls, walls_error := read_brake_walls(files[0], context.temp_allocator)
 	if walls_error != .None do return stage_problem(stem, "col brake walls", walls_error)
+	water, water_error := read_water_planes(files[0], context.temp_allocator)
+	if water_error != .None do return stage_problem(stem, "col water planes", water_error)
 	sets, sets_error := read_surface_sets(files[1], context.temp_allocator)
 	if sets_error != .None do return stage_problem(stem, "mat", sets_error)
 	spline, spline_error := read_route(files[2], context.temp_allocator)
@@ -92,6 +94,9 @@ export_level :: proc(stem, folder: string, names: ^Surface_Names, namer: Pacenot
 	strings.builder_reset(&builder)
 	write_forms(&builder, prop_collision)
 	if !write_file_whole(path_join(folder, "prop_collision.forms"), builder.buf[:]) do return .Write_Failed
+	strings.builder_reset(&builder)
+	write_forms(&builder, water)
+	if !write_file_whole(path_join(folder, "water.forms"), builder.buf[:]) do return .Write_Failed
 	strings.builder_reset(&builder)
 	write_forms(&builder, pacenotes)
 	if !write_file_whole(path_join(folder, "pacenotes.forms"), builder.buf[:]) do return .Write_Failed

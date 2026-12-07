@@ -2,6 +2,7 @@ package importer
 
 import "core:slice"
 import "core:strings"
+import "../dataset"
 import sim "../../vendor/gravlparty/sim/rbr"
 
 // The physics files of a stage: .col (ground and brake walls), .mat (surface maps), .trk (route) and .dls
@@ -93,6 +94,41 @@ read_triangle :: proc(data: []u8, at, vertices, vertex_count: int) -> (triangle:
 		}
 	}
 	return
+}
+
+WATER_PLANE_BYTES :: 0x40 // four corners of x, y, z and a word nothing reads
+MOST_WATER_PLANES :: 0x200 // the game loaded no more of a list
+
+// The root chunk's two lists of flat water planes: puddles at +0x18 (the game loaded them on a wet stage only) and
+// standing water at +0x20, each a count and an offset from the root. The game tried the last of a list first; the
+// lists keep that order.
+// (hole water-planes :tags (level asset) :sev unchecked) counts capped and inside the file; a plane must be flat
+read_water_planes :: proc(data: []u8, allocator := context.allocator) -> (water: dataset.Stage_Water, error: Read_Error) {
+	if !is_ground_file(data) do return {}, .Bad_Layout
+	root := int(word32(data, 4))
+	if !inside(data, root, 0x28) do return {}, .Bad_Layout
+	water.puddles = read_plane_list(data, root, 0x18, allocator) or_return
+	water.standing = read_plane_list(data, root, 0x20, allocator) or_return
+	return
+}
+
+@(private = "file")
+read_plane_list :: proc(data: []u8, root, at: int, allocator := context.allocator) -> ([]dataset.Water_Plane, Read_Error) {
+	count, offset := int(word32(data, root + at)), int(word32(data, root + at + 4))
+	if count == 0 do return nil, .None
+	if count > MOST_WATER_PLANES do return nil, .Too_Large
+	if !inside(data, root + offset, WATER_PLANE_BYTES * count) do return nil, .Bad_Layout
+	planes := make([]dataset.Water_Plane, count, allocator)
+	for &plane, index in planes {
+		record := root + offset + WATER_PLANE_BYTES * (count - 1 - index)
+		plane.height = transmute(f32)word32(data, record + 8)
+		for &corner, number in plane.corners {
+			point := record + 16 * number
+			corner = {transmute(f32)word32(data, point), transmute(f32)word32(data, point + 4)}
+			if transmute(f32)word32(data, point + 8) != plane.height do return nil, .Bad_Layout
+		}
+	}
+	return planes, .None
 }
 
 // The quads the root chunk's 2D tree lists, by their first point. The points run in a strip, so a quad's corners
