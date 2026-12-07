@@ -10,6 +10,9 @@ ENGINE_NEAR :: 100
 TYRE_NEAR :: 10
 TURBO_NEAR :: 50
 GRIT_NEAR :: 10
+WET_NEAR :: 20
+WET_HOLD :: 0.9 // of the spray's last level a new frame keeps at least
+WET_FADE :: 0.95 // each frame
 GRIT_HEARD_WITHIN :: 20 // m from the listener to the car
 GRIT_COUNT_RATE :: 60 // the original counted frames to the next hit; ours counts at this rate
 TURBO_PER_SHAFT :: 0.0004 // playback rate per rad/s
@@ -99,6 +102,7 @@ Wheel_Noise :: struct {
 	speed:      f32, // m/s of the patch over the ground
 	spin_slip:  f32, // rad/s the wheel spins off its rolling
 	swept_soil: f32, // m2/s the patch pushes through soft ground
+	spray:      f32, // the water it throws: how fast the patch moves through water it is sunk in, 0 out of water
 	bump:       f32, // m/s the tyre is pressed in
 	position:   [3]f32,
 }
@@ -127,6 +131,8 @@ Wheel_Voice :: struct {
 	pitch:       f32,
 	rumble:      Loop,
 	rumble_gain: f32,
+	wet:         Loop,
+	wet_level:   f32,
 	grit_count:  f32, // to the next hit
 }
 
@@ -138,6 +144,7 @@ start_car_voices :: proc(bank: ^Car_Bank) -> (voices: Car_Voices) {
 	for &wheel in voices.wheels {
 		for &layer in wheel.layers do layer = {&bank.rolling[.Gravel], 0}
 		wheel.rumble = {&bank.rumble, 0}
+		wheel.wet = {&bank.wet, 0}
 	}
 	return
 }
@@ -166,6 +173,18 @@ mix_car :: proc(voices: ^Car_Voices, bank: ^Car_Bank, mixer: ^Mixer, noise: Car_
 	hear_impacts(voices, bank, mixer, noise.impacts, inside, frame_time)
 
 	heard_grit := linalg.distance(noise.position, mixer.listener.position) <= GRIT_HEARD_WITHIN
+	for &wheel, corner in voices.wheels {
+		contact, touching := noise.wheels[corner].?
+		spray := touching ? clamp(contact.spray, 0, 1) : 0
+		if spray > 0 do wheel.wet_level = max(wheel.wet_level * WET_HOLD, spray)
+		wheel.wet_level *= WET_FADE
+		if wheel.wet_level < 0.001 {
+			wheel.wet_level = 0
+			continue
+		}
+		play_loop(&wheel.wet, mono, 1)
+		place(frames, mono, mixer.listener, {contact.position if touching else noise.position, WET_NEAR}, wheel.wet_level * mixer.volumes.tyres)
+	}
 	for &wheel, corner in voices.wheels {
 		contact, touching := noise.wheels[corner].?
 		if !touching do continue

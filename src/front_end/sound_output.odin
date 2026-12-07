@@ -21,6 +21,7 @@ Car_Sound :: struct {
 	gear:        sim.Gear, // engaged at the last frame
 	in_rubber:   [sim.Corner]bool, // each suspension past its bump rubber at the last frame
 	teeth:       dataset.Car_Gear_Teeth,
+	water:       []dataset.Water_Plane, // the stage's, puddles in on a wet stage
 	codriver:    Maybe(Codriver_Sound), // none off a game stage, or without the words
 }
 
@@ -48,6 +49,7 @@ open_car_sound :: proc(session: ^host.Session, volumes: sound.Volumes, audio: Au
 	drop_audio_queue(audio)
 	result := Car_Sound{audio = audio, bank = bank, mixer = {volumes = volumes}, ticks = session.world.ticks, teeth = teeth}
 	result.gear = host.local_car(session).state.drivetrain.gear
+	result.water = load_water(session)
 	result.voices = sound.start_car_voices(bank)
 	result.codriver = open_codriver(session)
 	return result
@@ -73,6 +75,47 @@ open_codriver :: proc(session: ^host.Session) -> Maybe(Codriver_Sound) {
 		return nil
 	}
 	return Codriver_Sound{bank, pacenotes.calls, sound.start_codriver(pacenotes.calls, route_distance(session))}
+}
+
+// The water a wheel splashes through on this stage; none off a game stage.
+@(private = "file")
+load_water :: proc(session: ^host.Session) -> []dataset.Water_Plane {
+	stage, staged := session.setup.stage.?
+	if !staged || host.is_gltf_level(stage) do return nil
+	path := fmt.tprintf("%s/stages/%s/water.forms", session.setup.assets, stage)
+	water: dataset.Stage_Water
+	if problem := dataset_loader.load_form(path, water); problem != "" {
+		log.warnf("no water: %s", problem)
+		return nil
+	}
+	if host.STAGE_WETNESS[session.setup.tyre] != .Wet do return water.standing
+	planes := make([]dataset.Water_Plane, len(water.standing) + len(water.puddles))
+	copy(planes, water.standing)
+	copy(planes[len(water.standing):], water.puddles)
+	return planes
+}
+
+// m the tyre's bottom is under the first water plane below the hub, at most the tyre's reach; 0 out of water. The
+// original reached 0.315 m for every tyre.
+@(private = "file")
+water_sink :: proc(water: []dataset.Water_Plane, hub: [3]f32) -> f32 {
+	REACH :: 0.315
+	for plane in water {
+		if !inside_quad(plane.corners, hub.xy) do continue
+		above := max(hub.z - plane.height, 0)
+		return above < REACH ? REACH - above : 0
+	}
+	return 0
+}
+
+@(private = "file")
+inside_quad :: proc(corners: [4][2]f32, point: [2]f32) -> bool {
+	turns: [2]bool
+	for corner, index in corners {
+		edge, to_point := corners[(index + 1) % 4] - corner, point - corner
+		turns[edge.x * to_point.y - edge.y * to_point.x > 0 ? 0 : 1] = true
+	}
+	return !(turns[0] && turns[1])
 }
 
 // The calls again from where the car stands, after a restart.
@@ -178,6 +221,7 @@ car_noise :: proc(car_sound: ^Car_Sound, seat: sim.Car_Seat, steps: int) -> (noi
 			car_sound.hub_heights[corner] = nil
 			continue
 		}
+		hub := state.body.position + linalg.quaternion_mul_vector3(state.body.orientation, wheel.pose.hub)
 		bump: f32
 		if last, known := car_sound.hub_heights[corner].?; known do bump = (last - contact.hub_height) / elapsed
 		car_sound.hub_heights[corner] = contact.hub_height
@@ -189,7 +233,8 @@ car_noise :: proc(car_sound: ^Car_Sound, seat: sim.Car_Seat, steps: int) -> (noi
 			spin_slip  = abs(-tyre.motion.forward / tyre.contact.radius - tyre.motion.spin),
 			swept_soil = tyre.output.swept_soil,
 			bump       = bump,
-			position   = state.body.position + linalg.quaternion_mul_vector3(state.body.orientation, wheel.pose.hub),
+			position   = hub,
+			spray      = (tyre.contact.patch_length * abs(tyre.motion.lateral) + abs(tyre.motion.forward) * seat.tyre.tread_width) * water_sink(car_sound.water, hub),
 		}
 	}
 	return

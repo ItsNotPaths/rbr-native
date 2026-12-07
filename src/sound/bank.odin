@@ -11,6 +11,7 @@ Car_Bank :: struct {
 	rolling:            [dataset.Tyre_Noise]Clip,
 	skidding:           [dataset.Tyre_Noise]Clip,
 	rumble:             Clip,
+	wet:                Clip,
 	grit:               []Clip,
 	grit_volume:        f32,
 	turbo:              Clip,
@@ -70,6 +71,7 @@ load_car_bank :: proc(assets, car: string, surface_names: []string, allocator :=
 		if problem != "" do return
 	}
 	if bank.rumble, problem = clip(folder, sounds.rumble, allocator); problem != "" do return
+	if bank.wet, problem = clip(folder, sounds.wet, allocator); problem != "" do return
 	if bank.turbo, problem = clip(folder, sounds.turbo, allocator); problem != "" do return
 	if bank.whine, problem = clip(folder, sounds.whine, allocator); problem != "" do return
 	if bank.blow_off, problem = clip(folder, sounds.blow_off, allocator); problem != "" do return
