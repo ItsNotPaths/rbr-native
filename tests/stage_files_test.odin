@@ -55,21 +55,32 @@ ground_refuses_broken_files :: proc(test: ^testing.T) {
 }
 
 @(test)
-brake_walls_are_quads_of_the_strip_by_first_point :: proc(test: ^testing.T) {
+brake_walls_are_the_strips_sides_and_open_ends :: proc(test: ^testing.T) {
 	defer free_all(context.temp_allocator)
-	// the flags sort the raw entries the other way: penetration on the quad from point 1, water on the one from 0
-	data := ground_file(TRIANGLE_SAMPLE, {1 | 0x4000, 0 | 0x8000})
-	quads, error := importer.read_brake_walls(data[:], context.temp_allocator)
+	// the flags sort the raw entries the other way: penetration on the quad from point 2, water on the one from 0
+	data := ground_file(TRIANGLE_SAMPLE, {2 | 0x4000, 0 | 0x8000})
+	walls, error := importer.read_brake_walls(data[:], context.temp_allocator)
 	testing.expect_value(test, error, importer.Read_Error.None)
-	testing.expect_value(test, len(quads), 2)
-	if len(quads) != 2 do return
-	// round the quad: the strip's third and fourth points swap
-	testing.expect_value(test, quads[0].corners, [4][2]f32{{0, 10}, {1, 11}, {3, 13}, {2, 12}})
-	testing.expect_value(test, quads[0].name, "water")
-	testing.expect_value(test, quads[1].corners[0], [2]f32{1, 11})
-	testing.expect_value(test, quads[1].name, "penetration")
+	testing.expect_value(test, len(walls), 6)
+	if len(walls) != 6 do return
+	// each a line 1 m out from the strip: the first quad's sides and its open start, the second's sides and its
+	// open end; none where the quads meet
+	testing.expect_value(test, walls[0].corners, [4][2]f32{{0, -1}, {10, -1}, {10, -1}, {0, -1}})
+	testing.expect_value(test, walls[1].corners, [4][2]f32{{0, 7}, {10, 7}, {10, 7}, {0, 7}})
+	testing.expect_value(test, walls[2].corners, [4][2]f32{{-1, 0}, {-1, 6}, {-1, 6}, {-1, 0}})
+	testing.expect_value(test, walls[3].corners, [4][2]f32{{10, -1}, {20, -1}, {20, -1}, {10, -1}})
+	testing.expect_value(test, walls[5].corners, [4][2]f32{{21, 0}, {21, 6}, {21, 6}, {21, 0}})
+	for wall in walls[:3] do testing.expect_value(test, wall.name, "water")
+	for wall in walls[3:] do testing.expect_value(test, wall.name, "penetration")
 
-	past := ground_file(TRIANGLE_SAMPLE, {2})
+	// every point at one place: lines of no length stay there, not NaN
+	same := ground_file(TRIANGLE_SAMPLE, {0})
+	for word in 0 ..< 12 do endian.unchecked_put_u32le(same[WALLS_AT + 0x10 + 4 * word:], transmute(u32)f32(5))
+	points, same_error := importer.read_brake_walls(same[:], context.temp_allocator)
+	testing.expect_value(test, same_error, importer.Read_Error.None)
+	for point in points do testing.expect_value(test, point.corners, [4][2]f32{{5, 5}, {5, 5}, {5, 5}, {5, 5}})
+
+	past := ground_file(TRIANGLE_SAMPLE, {3})
 	_, past_error := importer.read_brake_walls(past[:], context.temp_allocator)
 	testing.expect_value(test, past_error, importer.Read_Error.Bad_Layout)
 
@@ -265,7 +276,7 @@ LEAF_AT :: NODES_AT + 0x20
 TRIANGLE_AT :: NODES_AT + 3 * 0x20
 WALLS_AT :: TRIANGLE_AT + 0x12
 
-// Brake walls: 5 points in a strip, a tree of an inner node over a leaf of the entries and an empty node; nil
+// Brake walls: 6 points in a strip, pairs 6 m across and 10 m apart, a tree of an inner node over a leaf of the entries and an empty node; nil
 // entries: no walls.
 @(private = "file")
 ground_file :: proc(triangle: [0x12]u8, walls: []u16) -> [dynamic]u8 {
@@ -285,9 +296,9 @@ ground_file :: proc(triangle: [0x12]u8, walls: []u16) -> [dynamic]u8 {
 	append(&data, ..triangle[:])
 	if walls == nil do return data
 
-	tree := 0x10 + 5 * 8
-	put_u32(&data, 0, 5, 0x10, u32(tree))
-	for point in 0 ..< 5 do put_f32(&data, f32(point), f32(10 + point))
+	tree := 0x10 + 6 * 8
+	put_u32(&data, 0, 6, 0x10, u32(tree))
+	for point in 0 ..< 6 do put_f32(&data, f32(point / 2) * 10, f32(point % 2) * 6)
 	put_f32(&data, 0, 0, 1, 1)
 	put_u32(&data, 0, 0x18)
 	put_f32(&data, 0, 0, 1, 1)

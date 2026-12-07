@@ -175,7 +175,7 @@ Stage_Route :: struct {
 	start:       Maybe(f32), // m along the spline
 	finish:      Maybe(f32),
 	splits:      []f32,
-	bounds:      []sim.Bounds_Quad, // the brake walls, named by kind: "wall", "water" (a guess), "penetration"
+	bounds:      []sim.Bounds_Quad, // the brake walls, each a line seen from above, named by kind: "wall", "water" (a guess), "penetration"
 }
 
 // The sim's frame (Z up, a car's front at -Y) and glTF's (Y up, a car's front at +Z): turned, not mirrored.
@@ -386,5 +386,5 @@ Music_Choices :: struct {
 }
 
 // Bumped whenever rbr-import's output changes shape; an install stamped with another number imports again.
-DATASET_VERSION :: 15
+DATASET_VERSION :: 16
 DATASET_VERSION_FILE :: "dataset_version"

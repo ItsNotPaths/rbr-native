@@ -172,7 +172,7 @@ drive :: proc(gpu: ^Gpu, input: ^Input, setup: host.Session_Setup, volumes: soun
 	}
 	show_collision := !on_stage
 	brake_walls := brake_wall_mesh(world.level, gpu) if on_stage else {}
-	show_brake_walls := on_stage
+	show_brake_walls := false
 	wipers_running := false // the player's until there is rain
 	free_camera: Maybe(Free_Camera)
 	crash: Maybe(Crash_Replay)

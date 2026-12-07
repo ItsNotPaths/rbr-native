@@ -1,5 +1,6 @@
 package importer
 
+import "core:math/linalg"
 import "core:slice"
 import "core:strings"
 import "../dataset"
@@ -16,6 +17,7 @@ SURFACE_MAP_BYTES :: SURFACE_MAP_SIDE * SURFACE_MAP_SIDE
 GROUND_NODE_BYTES :: 0x20
 GROUND_TRIANGLE_BYTES :: 0x12
 BRAKE_WALL_NODE_BYTES :: 0x18
+WALL_SHIFT :: 1 // m, half the width of the original's box for every car
 
 // One ground triangle as the .col gives it.
 Stage_Triangle :: struct {
@@ -131,19 +133,22 @@ read_plane_list :: proc(data: []u8, root, at: int, allocator := context.allocato
 	return planes, .None
 }
 
-// The quads the root chunk's 2D tree lists, by their first point. The points run in a strip, so a quad's corners
-// are four points from its first, not every fourth point. A stage without walls gives none.
-// (hole bounds-vertical-walls :tags (level asset) :sev wrong-behavior) drop the flat quads, keep the vertical ones and export them as very tall walls (user, 2026-12-06); the front end draws them only when asked
+// The walls round the road. The root chunk's 2D tree lists quads by their first point; the points run in a strip
+// along the road, two across it each step, so a quad's corners are four points from its first, not every fourth
+// point. The car keeps inside the strip: the walls are the quads' sides, and their ends where no quad goes on, each a
+// line seen from above (corners from, to, to, from). A stage without walls gives none.
+// Departure: the original tested the car's centre against them, the sim meets them with the car's box, so each line
+// moves out by half the original's box.
 read_brake_walls :: proc(data: []u8, allocator := context.allocator) -> ([]sim.Bounds_Quad, Read_Error) {
 	if !is_ground_file(data) do return nil, .Bad_Layout
 	root := int(word32(data, 4))
 	if !inside(data, root, 0x18) do return nil, .Bad_Layout
-	quads := make([dynamic]sim.Bounds_Quad, allocator)
-	if word32(data, root + 0x14) == 0 do return quads[:], .None
-	walls := root + int(word32(data, root + 0x14))
-	if !inside(data, walls, 16) do return nil, .Bad_Layout
-	point_count := int(word32(data, walls + 4))
-	points, tree := walls + int(word32(data, walls + 8)), walls + int(word32(data, walls + 12))
+	walls := make([dynamic]sim.Bounds_Quad, allocator)
+	if word32(data, root + 0x14) == 0 do return walls[:], .None
+	blob := root + int(word32(data, root + 0x14))
+	if !inside(data, blob, 16) do return nil, .Bad_Layout
+	point_count := int(word32(data, blob + 4))
+	points, tree := blob + int(word32(data, blob + 8)), blob + int(word32(data, blob + 12))
 	if point_count > len(data) / 8 || !inside(data, points, 8 * point_count) do return nil, .Bad_Layout
 
 	entries := make([dynamic]u16, context.temp_allocator)
@@ -163,19 +168,37 @@ read_brake_walls :: proc(data: []u8, allocator := context.allocator) -> ([]sim.B
 	slice.sort_by(entries[:], proc(left, right: u16) -> bool {
 		return left & 0x3fff < right & 0x3fff || left & 0x3fff == right & 0x3fff && left < right
 	})
+	has_quad := make([]bool, point_count + 2, context.temp_allocator)
 	for entry in entries {
 		first := int(entry & 0x3fff)
 		if first + 4 > point_count do return nil, .Bad_Layout
-		quad: sim.Bounds_Quad
-		for &corner, index in quad.corners {
-			corner = {transmute(f32)word32(data, points + 8 * (first + index)), transmute(f32)word32(data, points + 8 * (first + index) + 4)}
-		}
-		// the strip's corners run 0, 1, 3, 2 round the quad
-		quad.corners[2], quad.corners[3] = quad.corners[3], quad.corners[2]
-		quad.name = entry & 0x4000 != 0 ? "penetration" : entry & 0x8000 != 0 ? "water" : "wall"
-		append(&quads, quad)
+		has_quad[first] = true
 	}
-	return quads[:], .None
+	for entry in entries {
+		first := int(entry & 0x3fff)
+		strip: [4][2]f32
+		for &point, index in strip {
+			point = {transmute(f32)word32(data, points + 8 * (first + index)), transmute(f32)word32(data, points + 8 * (first + index) + 4)}
+		}
+		name := entry & 0x4000 != 0 ? "penetration" : entry & 0x8000 != 0 ? "water" : "wall"
+		append(&walls, wall_line(strip[0], strip[2], strip[1], name), wall_line(strip[1], strip[3], strip[0], name))
+		if first < 2 || !has_quad[first - 2] do append(&walls, wall_line(strip[0], strip[1], strip[2], name))
+		if !has_quad[first + 2] do append(&walls, wall_line(strip[2], strip[3], strip[0], name))
+	}
+	return walls[:], .None
+}
+
+// The line from, to moved WALL_SHIFT away from a point inside the strip; a line of no length stays.
+@(private = "file")
+wall_line :: proc(from, to, inside: [2]f32, name: string) -> sim.Bounds_Quad {
+	along := to - from
+	length := linalg.length(along)
+	shift: [2]f32
+	if length > 0 {
+		shift = [2]f32{along.y, -along.x} * WALL_SHIFT / length
+		if linalg.dot(shift, inside - from) > 0 do shift = -shift
+	}
+	return {{from + shift, to + shift, to + shift, from + shift}, name}
 }
 
 @(private = "file")

@@ -2,9 +2,11 @@ package front_end
 
 import sim "../../vendor/gravlparty/sim/rbr"
 
-// The level's bounds quads laid on the ground, coloured by name; water left out.
-SLAB_LIFT :: 0.05 // m above the ground, against flicker
-SLAB_CORNERS :: [6]int{0, 1, 2, 0, 2, 3}
+// The level's bounds as walls standing on the ground, coloured by name; water left out. A bounds quad is a line
+// seen from above (corners from, to, to, from) or an area, whose outline is drawn.
+WALL_SINK :: 1 // m under the ground, so a slope shows no gap
+WALL_HEIGHT :: 10 // m over it
+WALL_CORNERS :: [6]int{0, 1, 2, 0, 2, 3} // bottom from, bottom to, top to, top from
 
 Brake_Wall_Mesh :: struct {
 	item:     Draw_Item, // blended
@@ -40,9 +42,20 @@ brake_wall_mesh :: proc(level: sim.Level, gpu: ^Gpu) -> (walls: Brake_Wall_Mesh)
 	positions := make([dynamic][3]f32, context.temp_allocator)
 	colours := make([dynamic][4]u8, context.temp_allocator)
 	for quad, index in quads {
-		for corner in SLAB_CORNERS {
-			append(&positions, screen({quad.corners[corner].x, quad.corners[corner].y, heights[index][corner] + SLAB_LIFT}))
-			append(&colours, bounds_colour(quad.name))
+		corners := quad.corners
+		is_line := corners[0] == corners[3] && corners[1] == corners[2]
+		for side in 0 ..< (is_line ? 1 : 4) {
+			from, to := side, (side + 1) % 4
+			face := [4][3]f32 {
+				{corners[from].x, corners[from].y, heights[index][from] - WALL_SINK},
+				{corners[to].x, corners[to].y, heights[index][to] - WALL_SINK},
+				{corners[to].x, corners[to].y, heights[index][to] + WALL_HEIGHT},
+				{corners[from].x, corners[from].y, heights[index][from] + WALL_HEIGHT},
+			}
+			for corner in WALL_CORNERS {
+				append(&positions, screen(face[corner]))
+				append(&colours, bounds_colour(quad.name))
+			}
 		}
 	}
 	uploaded: bool
