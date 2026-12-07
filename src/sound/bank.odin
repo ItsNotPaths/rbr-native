@@ -6,24 +6,26 @@ import "../dataset_loader"
 
 // A car's recordings, loaded once for a drive, and the tyre sound of each of the level's materials.
 Car_Bank :: struct {
-	engine:        []Engine_Point,
-	engine_volume: f32,
-	rolling:       [dataset.Tyre_Noise]Clip,
-	skidding:      [dataset.Tyre_Noise]Clip,
-	rumble:        Clip,
-	grit:          []Clip,
-	grit_volume:   f32,
-	turbo:         Clip,
-	turbo_volume:  f32,
-	whine:         Clip,
-	whine_volumes: [2]f32, // the gearbox's, the final drive's
-	gear_changes:  []Clip,
-	dog_rings:     []Clip,
-	impacts:       []Clip,
-	impact_volume: f32,
-	screams:       []Clip,
-	scream_volume: f32,
-	surfaces:      []dataset.Tyre_Sound, // by Level.materials
+	engine:          []Engine_Point,
+	engine_volume:   f32,
+	rolling:         [dataset.Tyre_Noise]Clip,
+	skidding:        [dataset.Tyre_Noise]Clip,
+	rumble:          Clip,
+	grit:            []Clip,
+	grit_volume:     f32,
+	turbo:           Clip,
+	turbo_volume:    f32,
+	blow_off:        Clip,
+	blow_off_volume: f32,
+	whine:           Clip,
+	whine_volumes:   [2]f32, // the gearbox's, the final drive's
+	gear_changes:    []Clip,
+	dog_rings:       []Clip,
+	impacts:         []Clip,
+	impact_volume:   f32,
+	screams:         []Clip,
+	scream_volume:   f32,
+	surfaces:        []dataset.Tyre_Sound, // by Level.materials
 }
 
 // The car's sounds from the dataset's sound/; surface_names: the level's materials by their materials.forms names,
@@ -62,6 +64,8 @@ load_car_bank :: proc(assets, car: string, surface_names: []string, allocator :=
 	if bank.rumble, problem = clip(folder, sounds.rumble, allocator); problem != "" do return
 	if bank.turbo, problem = clip(folder, sounds.turbo, allocator); problem != "" do return
 	if bank.whine, problem = clip(folder, sounds.whine, allocator); problem != "" do return
+	if bank.blow_off, problem = clip(folder, sounds.blow_off, allocator); problem != "" do return
+	bank.blow_off_volume = sounds.blow_off_volume
 	if bank.grit, problem = clips(folder, sounds.grit, allocator); problem != "" do return
 	if bank.gear_changes, problem = clips(folder, sounds.gear_changes, allocator); problem != "" do return
 	if bank.dog_rings, problem = clips(folder, sounds.dog_rings, allocator); problem != "" do return

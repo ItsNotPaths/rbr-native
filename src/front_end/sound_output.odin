@@ -170,6 +170,7 @@ car_noise :: proc(car_sound: ^Car_Sound, seat: sim.Car_Seat, steps: int) -> (noi
 	noise.throttle = drive.commands.throttle
 	noise.fire = drive.commands.fire
 	noise.transmission = transmission_noise(car_sound, seat, drive)
+	noise.blow_off = drive.blow_off.? or_else 0
 	elapsed := f32(max(steps, 1)) * sim.STEP_TIME
 	for wheel, corner in drive.wheels {
 		contact, touching := wheel.contact.?

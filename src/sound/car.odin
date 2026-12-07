@@ -25,6 +25,14 @@ IMPACT_SCREAM :: 8000 // N s, from inside the car the crew cry out
 IMPACT_SPOT :: 0.5 // m: a hit this near one still sounding only keeps that one going
 IMPACT_HOLD :: 4 // s a hit's spot stays taken
 IMPACT_NEAR :: 100
+// the blow-off valve: a hiss again each 4000 samples while it vents, through a low pass that opens with the flow
+BLOW_OFF_FULL :: 0.6 // kg/s at full loudness
+BLOW_OFF_QUIET :: 0.01 // kg/s; less, it has shut
+BLOW_OFF_FAINTEST :: 0.1 // of full loudness; less, it stops
+BLOW_OFF_AGAIN :: 4000.0 / OUTPUT_RATE // s
+BLOW_OFF_CUT :: 10025 // Hz at full loudness
+BLOW_OFF_DAMPING :: 0.945
+BLOW_OFF_NEAR :: 40
 GEAR_CHANGE_GAIN :: 0.9
 DOG_RING_GAIN :: 0.7 // at the clutch fully engaged
 
@@ -35,6 +43,7 @@ Car_Noise :: struct {
 	throttle:     f32, // 0 to 1, the engine's
 	fire:         [ENGINE_CYLINDERS]bool,
 	turbo:        Maybe(Turbo_Noise), // none without a turbo
+	blow_off:     f32, // kg/s the blow-off valve vents
 	wheels:       [CORNERS]Maybe(Wheel_Noise), // none off the ground
 	transmission: Transmission_Noise,
 	impacts:      []Impact_Noise, // since the last frame
@@ -75,14 +84,15 @@ Wheel_Noise :: struct {
 
 // The car's voices as they play on from frame to frame.
 Car_Voices :: struct {
-	engine: Engine_Voice,
-	turbo:  Loop,
-	whines: [2]Loop, // the gearbox's, the final drive's
-	rattle: f32, // s toward the next dog ring
-	spots:  [dynamic]Impact_Spot, // hits still sounding
-	scream: f32, // s left of the crew's cry
-	wheels: [CORNERS]Wheel_Voice,
-	random: Random,
+	engine:  Engine_Voice,
+	turbo:   Loop,
+	whines:  [2]Loop, // the gearbox's, the final drive's
+	rattle:  f32, // s toward the next dog ring
+	spots:   [dynamic]Impact_Spot, // hits still sounding
+	venting: Blow_Off_Voice,
+	scream:  f32, // s left of the crew's cry
+	wheels:  [CORNERS]Wheel_Voice,
+	random:  Random,
 }
 
 // A tyre's two surface layers, its rumble on loose ground and its gravel hits.
@@ -126,6 +136,7 @@ mix_car :: proc(voices: ^Car_Voices, bank: ^Car_Bank, mixer: ^Mixer, noise: Car_
 		}
 	}
 
+	vent_blow_off(&voices.venting, bank, mixer, noise.position, noise.blow_off, frame_time)
 	if inside do mix_transmission(voices, bank, mixer, noise.transmission, mono, frames, frame_time)
 	hear_impacts(voices, bank, mixer, noise.impacts, inside, frame_time)
 
@@ -181,6 +192,42 @@ mix_transmission :: proc(voices: ^Car_Voices, bank: ^Car_Bank, mixer: ^Mixer, tr
 	clip := &bank.dog_rings[next_random(&voices.random) % u32(len(bank.dog_rings))]
 	gain := DOG_RING_GAIN * transmission.clutch_engaged * mixer.volumes.effects
 	play_shot(mixer, {clip = clip, pitch = 1, gain = gain, placement = {mixer.listener.position, 1}})
+}
+
+// A burst of the blow-off valve starts when its flow at least doubles, and hisses until it shuts.
+Blow_Off_Voice :: struct {
+	last_flow: f32,
+	venting:   bool,
+	since:     f32, // s since the last hiss
+	hisses:    [2]Clip, // filtered in turn, so the one still sounding keeps its samples
+	next:      int,
+}
+
+@(private = "file")
+vent_blow_off :: proc(voice: ^Blow_Off_Voice, bank: ^Car_Bank, mixer: ^Mixer, position: [3]f32, flow: f32, frame_time: f32) {
+	if flow > 2 * voice.last_flow do voice.venting = true
+	voice.last_flow = flow
+	voice.since += frame_time
+	if !voice.venting do return
+	loudness := min(flow / BLOW_OFF_FULL, 1)
+	if flow <= BLOW_OFF_QUIET || loudness <= BLOW_OFF_FAINTEST {
+		voice.venting = false
+		return
+	}
+	if voice.since < BLOW_OFF_AGAIN do return
+	voice.since = 0
+	hiss := &voice.hisses[voice.next]
+	voice.next = 1 - voice.next
+	if len(hiss.samples) != len(bank.blow_off.samples) do hiss^ = {bank.blow_off.rate, make([]f32, len(bank.blow_off.samples))}
+	// a state variable low pass, run once over the recording
+	tune := 2 * math.sin(min(loudness, 0.95) * BLOW_OFF_CUT * math.PI / OUTPUT_RATE)
+	low, band: f32
+	for sample, index in bank.blow_off.samples {
+		low += band * tune
+		band += ((sample * BLOW_OFF_DAMPING - low) - band * BLOW_OFF_DAMPING) * tune
+		hiss.samples[index] = clamp(low, -1, 1)
+	}
+	play_shot(mixer, {clip = hiss, pitch = 1, gain = loudness * bank.blow_off_volume * mixer.volumes.effects, placement = {position, BLOW_OFF_NEAR}})
 }
 
 Impact_Spot :: struct {
