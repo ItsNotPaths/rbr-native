@@ -361,7 +361,17 @@ Call_Timing :: enum {
 // sound/codriver.forms: the co-driver's words, each one or more takes, one picked at random each time; ogg paths
 // under sound/.
 Codriver_Words :: struct {
-	words: []Codriver_Word,
+	words:        []Codriver_Word,
+	damage_calls: [Damage_Call]string, // each said once a stage
+}
+
+// What the co-driver tells of the car's damage. The game called a fire with its broken suspension line.
+Damage_Call :: enum {
+	Battery_Flat,
+	Brakes_Lost,
+	Coolant_Hot,
+	Engine_Fire,
+	Gearbox_Broken,
 }
 Codriver_Word :: struct {
 	name:  string,
@@ -376,5 +386,5 @@ Music_Choices :: struct {
 }
 
 // Bumped whenever rbr-import's output changes shape; an install stamped with another number imports again.
-DATASET_VERSION :: 13
+DATASET_VERSION :: 14
 DATASET_VERSION_FILE :: "dataset_version"

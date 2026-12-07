@@ -129,7 +129,22 @@ read_codriver_words :: proc(entries: []Audio_Entry, reader: ^Field_Reader) -> da
 			append(&words, dataset.Codriver_Word{name, takes[:]})
 		}
 	}
-	return {words[:]}
+	codriver := dataset.Codriver_Words{words = words[:]}
+	for file, call in DAMAGE_CALL_FILES {
+		path := fmt.tprintf("audio/speech/broken/eng/%s.ogg", file)
+		if _, found := audio_file(entries, path); !found do report(reader, "no %s in audio.dat", path)
+		codriver.damage_calls[call] = strings.trim_prefix(path, "audio/")
+	}
+	return codriver
+}
+
+// the game's table of damage calls to the files said, its fire call the broken suspension's
+DAMAGE_CALL_FILES := [dataset.Damage_Call]string {
+	.Battery_Flat   = "batterys_flat",
+	.Brakes_Lost    = "wv_lost_brakes",
+	.Coolant_Hot    = "water_temp",
+	.Engine_Fire    = "sus_broke",
+	.Gearbox_Broken = "gearbox_broke",
 }
 
 @(private = "file")
