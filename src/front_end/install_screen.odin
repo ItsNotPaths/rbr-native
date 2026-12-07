@@ -9,6 +9,7 @@ Install_Prompt :: enum {
 	Import_Again, // the assets come from a build that wrote another dataset version
 	Not_Game_Folder,
 	Import_Failed,
+	Import_In_Use,
 }
 
 INSTALL_PROMPTS := [Install_Prompt]cstring {
@@ -16,6 +17,7 @@ INSTALL_PROMPTS := [Install_Prompt]cstring {
 	.Import_Again    = "This build reads the game's files differently. Drop your Richard Burns Rally folder to import it again.",
 	.Not_Game_Folder = "That folder has no RichardBurnsRally_SSE.exe and physics.rbz. Drop the Richard Burns Rally folder.",
 	.Import_Failed   = "The import failed; import.log in the data folder says why. Drop the folder to try again.",
+	.Import_In_Use   = "Another rbr is importing into this data folder. Drop the folder again once it is done.",
 }
 
 // Until the assets are current: the player's RBR folder by drop, or the one kept from last time, imported with its
@@ -49,6 +51,10 @@ install_screen :: proc(gpu: ^Gpu, input: ^Input, data_folder: string) -> bool {
 				install.end_import(job)
 				job = nil
 				prompt = .Import_Failed
+			case .In_Use:
+				install.end_import(job)
+				job = nil
+				prompt = .Import_In_Use
 			}
 		}
 		draw_install_screen(gpu, job, prompt, data_folder)

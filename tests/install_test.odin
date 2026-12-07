@@ -104,3 +104,43 @@ install_game_folder_from_a_drop :: proc(test: ^testing.T) {
 	testing.expect(test, has_kept)
 	testing.expect_value(test, folder, game)
 }
+
+@(test)
+install_second_importer_touches_nothing :: proc(test: ^testing.T) {
+	data_folder, assets, marker := make_installed(test, "in-use")
+	defer {
+		os.remove_all(data_folder)
+		delete(data_folder)
+		delete(assets)
+		delete(marker)
+	}
+	log_path := fmt.aprintf("%s/%s", data_folder, install.IMPORT_LOG_FILE)
+	defer delete(log_path)
+	testing.expect(test, importer.write_file_whole(log_path, transmute([]u8)string("first import\n")))
+	lock, lock_error := os.open(fmt.tprintf("%s/%s", data_folder, install.IMPORT_LOCK_FILE), {.Write, .Create}, os.Permissions_Default_File)
+	testing.expect(test, lock_error == nil && install.lock_whole_file(lock))
+
+	exports_done: int
+	progress: importer.Export_Progress
+	cancel: bool
+	not_the_game := fmt.aprintf("%s/not-the-game", data_folder)
+	defer delete(not_the_game)
+	testing.expect_value(test, install.import_logged(not_the_game, data_folder, &exports_done, &progress, &cancel), install.Import_Status.In_Use)
+	testing.expect_value(test, install.assets_state(data_folder), install.Assets_State.Current)
+	testing.expect(test, os.is_file(marker))
+	text, _ := os.read_entire_file_from_path(log_path, context.temp_allocator)
+	testing.expect_value(test, string(text), "first import\n")
+
+	os.close(lock) // the first importer is done
+	testing.expect_value(test, install.import_logged(not_the_game, data_folder, &exports_done, &progress, &cancel), install.Import_Status.Failed)
+	expect_untouched_but_logs(test, data_folder, marker)
+}
+
+// expect_untouched, with the lock and log an import leaves beside the assets.
+@(private = "file")
+expect_untouched_but_logs :: proc(test: ^testing.T, data_folder, marker: string) {
+	testing.expect_value(test, install.assets_state(data_folder), install.Assets_State.Current)
+	testing.expect(test, os.is_file(marker))
+	entries, _ := os.read_all_directory_by_path(data_folder, context.temp_allocator)
+	testing.expect_value(test, len(entries), 3)
+}

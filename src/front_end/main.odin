@@ -124,7 +124,7 @@ import_or_exit :: proc(game_folder, data_folder: string) {
 	exports_done: int
 	progress: importer.Export_Progress
 	cancel: bool
-	status := install.import_assets(game_folder, data_folder, &exports_done, &progress, &cancel)
+	status := install.import_logged(game_folder, data_folder, &exports_done, &progress, &cancel)
 	if status != .Done do exit_with(fmt.tprintf("the import stopped: %v", status))
 	log.infof("imported into %s", install.assets_folder(data_folder, context.temp_allocator))
 }

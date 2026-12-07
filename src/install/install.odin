@@ -15,6 +15,7 @@ import importer "../importer"
 DATA_FOLDER_NAME :: "rbr-native"
 GAME_FOLDER_FILE :: "game_folder" // the player's RBR folder, as they gave it
 IMPORT_LOG_FILE :: "import.log"
+IMPORT_LOCK_FILE :: "import.lock" // locked by the one process importing; never removed
 ASSETS_FOLDER :: "assets"
 IMPORTING_FOLDER :: "assets.importing" // the import being written; renamed to assets once whole
 REPLACED_FOLDER :: "assets.replaced" // the old assets, while the new ones take their name
@@ -72,6 +73,7 @@ Import_Status :: enum i32 {
 	Running,
 	Failed, // the old import, if any, is still in place
 	Cancelled,
+	In_Use, // another process is importing into the data folder
 	Done,
 }
 
@@ -122,64 +124,66 @@ end_import :: proc(job: ^Import) {
 
 @(private = "file")
 run_import :: proc(job: ^Import) {
-	status := Import_Status.Failed
-	if importer.make_folder(job.data_folder) {
-		log_path := join({job.data_folder, IMPORT_LOG_FILE}, context.temp_allocator)
-		log_file, open_error := os.open(log_path, {.Write, .Create, .Trunc}, os.Permissions_Default_File)
-		if open_error == nil {
-			logger := log.create_file_logger(log_file, .Info)
-			context.logger = logger
-			status = import_assets(job.game_folder, job.data_folder, &job.exports_done, &job.progress, &job.cancel)
-			log.destroy_file_logger(logger)
-		}
-	}
+	status := import_logged(job.game_folder, job.data_folder, &job.exports_done, &job.progress, &job.cancel)
 	free_all(context.temp_allocator)
 	sync.atomic_store(&job.status, status)
 }
 
+// import_assets as the only process importing into the data folder, logged to import.log too. The log is emptied
+// only once the lock is held, so a second importer leaves the first one's alone.
+import_logged :: proc(game_folder, data_folder: string, exports_done: ^int, progress: ^importer.Export_Progress, cancel: ^bool) -> Import_Status {
+	if !importer.make_folder(data_folder) do return .Failed
+	lock, lock_error := os.open(join({data_folder, IMPORT_LOCK_FILE}, context.temp_allocator), {.Write, .Create}, os.Permissions_Default_File)
+	if lock_error != nil do return .Failed
+	defer os.close(lock)
+	if !lock_whole_file(lock) do return .In_Use
+	log_file, log_error := os.open(join({data_folder, IMPORT_LOG_FILE}, context.temp_allocator), {.Write, .Create, .Trunc}, os.Permissions_Default_File)
+	if log_error != nil do return .Failed
+	file_logger := log.create_file_logger(log_file, .Info)
+	defer log.destroy_file_logger(file_logger)
+	logger := log.create_multi_logger(context.logger, file_logger)
+	defer log.destroy_multi_logger(logger)
+	context.logger = logger
+	return import_assets(game_folder, data_folder, exports_done, progress, cancel)
+}
+
 // Every export into the importing folder, stamped, then renamed over the old assets; anything short of that leaves the
-// old assets as they were and no importing folder. Frees the temp allocator after each export.
-import_assets :: proc(game_folder, data_folder: string, exports_done: ^int, progress: ^importer.Export_Progress, cancel: ^bool) -> Import_Status {
+// old assets as they were and no importing folder. The caller holds the import lock, as import_logged does. Frees the
+// temp allocator after each export.
+import_assets :: proc(game_folder, data_folder: string, exports_done: ^int, progress: ^importer.Export_Progress, cancel: ^bool) -> (status: Import_Status) {
 	assets := assets_folder(data_folder)
 	defer delete(assets)
 	importing := join({data_folder, IMPORTING_FOLDER})
 	defer delete(importing)
-	os.remove_all(importing)
+	replaced := join({data_folder, REPLACED_FOLDER})
+	defer delete(replaced)
+	// a crashed import's leftovers; ones that stay would mix into this import or block its renames
+	if !importer.remove_all_retrying(importing) || !importer.remove_all_retrying(replaced) {
+		log.warnf("%s or %s will not go; another program has a file in it open", importing, replaced)
+		return .Failed
+	}
+	defer if status != .Done do importer.remove_all_retrying(importing)
 	for export in importer.EXPORTS {
-		if sync.atomic_load(cancel) {
-			os.remove_all(importing)
-			return .Cancelled
-		}
+		if sync.atomic_load(cancel) do return .Cancelled
 		importer.start_units(progress, 0)
 		error := export.procedure(game_folder, importing, progress)
 		log.infof("%s: %v", export.name, error)
 		free_all(context.temp_allocator)
-		if error != .None {
-			os.remove_all(importing)
-			return .Failed
-		}
+		if error != .None do return .Failed
 		sync.atomic_add(exports_done, 1)
 	}
-	if !importer.write_dataset_version(importing) {
-		os.remove_all(importing)
-		return .Failed
-	}
-	replaced := join({data_folder, REPLACED_FOLDER})
-	defer delete(replaced)
-	os.remove_all(replaced)
+	if !importer.write_dataset_version(importing) do return .Failed
 	had_assets := os.is_directory(assets)
-	if had_assets && os.rename(assets, replaced) != nil {
-		log.warnf("%s will not rename to %s", assets, replaced)
-		os.remove_all(importing)
+	if had_assets && !importer.rename_retrying(assets, replaced) {
+		log.warnf("%s will not rename to %s; another program has a file in it open", assets, replaced)
 		return .Failed
 	}
-	if os.rename(importing, assets) != nil {
-		log.warnf("%s will not rename to %s", importing, assets)
-		if had_assets do os.rename(replaced, assets)
-		os.remove_all(importing)
+	if !importer.rename_retrying(importing, assets) {
+		log.warnf("%s will not rename to %s; another program has a file in it open", importing, assets)
+		if had_assets do importer.rename_retrying(replaced, assets)
 		return .Failed
 	}
-	os.remove_all(replaced)
+	importer.remove_all_retrying(replaced) // a leftover is cleared by the next import
 	return .Done
 }
 
