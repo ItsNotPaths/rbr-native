@@ -1,7 +1,7 @@
 // The game: imports the player's RBR folder into the data folder on first run, then a debug menu picks a car and a
 // stage, or the flat area and its road; named ones drive at once. A stage's road sets the car up and picks its tyres.
 // usage: rbr [car] [stage, a level .glb, or a road for the flat area], rbr --assets <folder> [car] [place], rbr --replay <drive file>, or
-// rbr --version|--license|--readme
+// rbr --shots <folder> [car] <stage>, or rbr --version|--license|--readme
 package front_end
 
 import "core:fmt"
@@ -27,7 +27,7 @@ WORLD_NEAR :: 0.3 // m, under a cockpit
 WORLD_FAR :: 8000 // m, the far landscape lies kilometres out
 COCKPIT_FAR :: 10 // m
 
-USAGE :: "usage: rbr [car] [stage, a level .glb, or gravel|tarmac|snow for the flat area], rbr --assets <folder> [car] [place], rbr --replay <drive file>, rbr --import <RBR folder>, or rbr --version|--license|--readme"
+USAGE :: "usage: rbr [car] [stage, a level .glb, or gravel|tarmac|snow for the flat area], rbr --assets <folder> [car] [place], rbr --replay <drive file>, rbr --import <RBR folder>, rbr --shots <folder> [car] <stage>, or rbr --version|--license|--readme"
 
 VERSION :: #config(RBR_VERSION, "dev") // build.sh --version stamps it
 LICENSE_TEXT :: #load("../../LICENSE", string)
@@ -68,9 +68,14 @@ main :: proc() {
 		return
 	}
 	assets, choices, installed := install.assets_folder(data_folder), arguments, true
+	shots_folder: Maybe(string)
 	if len(arguments) > 0 && arguments[0] == "--assets" {
 		if len(arguments) < 2 do exit_with(USAGE)
 		assets, choices, installed = arguments[1], arguments[2:], false
+	} else if len(arguments) > 0 && arguments[0] == "--shots" {
+		if len(arguments) < 3 do exit_with(USAGE)
+		shots_folder, choices = arguments[1], arguments[2:]
+		if len(choices) == 1 do choices = {"c_xsara", choices[0]}
 	}
 	if len(choices) > 2 do exit_with(USAGE)
 	gpu := open_window()
@@ -80,6 +85,10 @@ main :: proc() {
 	input: Input
 	if installed && !install_screen(&gpu, &input, data_folder) do return
 	setup := setup_or_exit(assets, choices) // a stage's road is in the assets the install screen made
+	if folder, shooting := shots_folder.?; shooting {
+		if _, problem := take_shots(&gpu, &input, setup, folder); problem != "" do exit_with(problem)
+		return
+	}
 	menu := open_menu(setup)
 	if len(choices) > 0 && !drive_from_menu(&gpu, &input, &menu, audio, setup, data_folder) do return
 	for menu_screen(&gpu, &input, &menu, audio) {
@@ -147,7 +156,6 @@ drive :: proc(gpu: ^Gpu, input: ^Input, setup: host.Session_Setup, volumes: soun
 	defer host.end_session(session)
 	world := session.world
 	local := host.local_car(session) // its seat stays put through a restart
-	car := local.car
 	on_stage := host.on_stage(setup)
 	stage, _ := setup.stage.?
 	recorder := start_recording(setup, data_folder)
@@ -157,23 +165,9 @@ drive :: proc(gpu: ^Gpu, input: ^Input, setup: host.Session_Setup, volumes: soun
 	if cameras_error.problem != "" do return true, strings.clone(cameras_error.problem, context.temp_allocator)
 	driving_camera := camera.Driving_Camera{mode = .Dashboard} // the original's first
 	screen_camera: Screen_Camera
-	ground, has_ground := ground_item(world.level, gpu)
-	models: Stage_Models
 	gltf_level := on_stage && host.is_gltf_level(stage)
-	if gltf_level {
-		models = load_level_models(stage, gpu)
-	} else if on_stage {
-		models = load_stage_models(fmt.tprintf("%s/stages/%s", setup.assets, stage), gpu)
-	}
-	car_model, has_car_model := load_car_model(fmt.tprintf("%s/cars/%s/model.glb", setup.assets, setup.car), host.SURFACE_FILES[setup.tyre], gpu)
-	people: [Seat]Maybe(Person_Model)
-	for file, seat in PERSON_FILES {
-		if person, loaded := load_person_model(fmt.tprintf("%s/people/%s.glb", setup.assets, file), gpu); loaded do people[seat] = person
-	}
-	show_collision := !on_stage
-	brake_walls := brake_wall_mesh(world.level, gpu) if on_stage else {}
-	show_brake_walls := false
-	wipers_running := false // the player's until there is rain
+	scene := load_drive_scene(gpu, setup, world.level)
+	look := Scene_Look{collision = !on_stage} // wipers the player's until there is rain
 	free_camera: Maybe(Free_Camera)
 	crash: Maybe(Crash_Replay)
 
@@ -196,13 +190,13 @@ drive :: proc(gpu: ^Gpu, input: ^Input, setup: host.Session_Setup, volumes: soun
 		watch_for_void(&recorder, session)
 		timing := Frame_Timing{frame_time = frame_time, sim_time = f32(host.session_time(session) - time_before), step_cost = seconds_since(step_start)}
 		state := &local.state
-		if key_pressed(input, .C) do show_collision = !show_collision
+		if key_pressed(input, .C) do look.collision = !look.collision
 		if key_pressed(input, .T) do diagnostics.shown = !diagnostics.shown
-		if key_pressed(input, .B) do show_brake_walls = !show_brake_walls
+		if key_pressed(input, .B) do look.brake_walls = !look.brake_walls
 		if key_pressed(input, .F) do free_camera = nil if flying else free_camera_from(screen_camera)
 		if key_pressed(input, .V) || pad_pressed(input, .NORTH) do camera.next_mode(&driving_camera)
 		if key_pressed(input, .H) do strike(session)
-		if key_pressed(input, .I) do wipers_running = !wipers_running
+		if key_pressed(input, .I) do look.wipers = !look.wipers
 		if replay, running := crash.?; running do crash = advance_crash(replay, frame_time)
 		if key_pressed(input, .X) && gltf_level {
 			crash = nil if crashing else start_crash_run(local)
@@ -235,30 +229,9 @@ drive :: proc(gpu: ^Gpu, input: ^Input, setup: host.Session_Setup, volumes: soun
 			eye, ahead := dataset.gltf_to_sim(screen_camera.position), dataset.gltf_to_sim(screen_camera.target - screen_camera.position)
 			feed_car_sound(playing, session, eye, ahead, dataset.gltf_to_sim(screen_camera.up), driving_camera.mode != .Chase && !free_flying, frame_time)
 		}
-		cockpit := view.cockpit && has_car_model && !show_collision
 		_, keeping_gear := controls.gear.(sim.Keep_Gear)
-		driver_controls := Driver_Controls{!keeping_gear, controls.handbrake}
-		size := screen_size(gpu)
-		aspect := size.x / max(size.y, 1)
-		// the world never pokes into the cockpit, and each gets its own depth range
-		frame := make_frame(view_projection(screen_camera, aspect, cockpit ? WORLD_NEAR : view.near, WORLD_FAR), view_projection(screen_camera, aspect, view.near, COCKPIT_FAR))
-		if has_car_model do pose_car_model(&car_model, &frame, local, session.placement, session.seen[session.seat].dents, world.world, wipers_running, frame_time)
-
 		draw_start := time.tick_now()
-		if show_collision {
-			if has_ground do draw_items(&frame.world, {ground}, 1, false, 1, .None)
-			if on_stage do draw_route(&frame.world, world.level.route_spline)
-			draw_props(&frame.world, world, body.position)
-			draw_triggers(&frame.world, world.level, body.position)
-		} else {
-			draw_stage_models(&models, &frame.world, screen_camera.position, prop_moves(session), lost_props(session))
-		}
-		if show_collision || !has_car_model {
-			draw_car(&frame.world, car, local.tyre, state^)
-		} else {
-			draw_car_with_people(&car_model, &people, &frame, cockpit, {state.steering.turn, car.steering.lock}, driver_controls, session.passengers[session.seat], host.session_time(session))
-		}
-		if show_brake_walls do draw_brake_walls(brake_walls, &frame.world)
+		frame := make_scene_frame(&scene, gpu, session, screen_camera, view, look, {!keeping_gear, controls.handbrake}, frame_time)
 		if !draw_frame(gpu, &frame) do clear_screen(gpu, BLACK)
 		speed := linalg.dot(body.velocity, forward) * 3.6
 		rpm := state.drivetrain.speeds[.Engine] * 30 / math.PI
@@ -266,7 +239,7 @@ drive :: proc(gpu: ^Gpu, input: ^Input, setup: host.Session_Setup, volumes: soun
 		if on_stage {
 			along := sim.route_distance(world.level.route_spline, state.progress) - world.level.lines.start
 			draw_columns(gpu, {fmt.ctprintf("%.0f m from the start", along), fmt.ctprintf("%s", surface_text(world.level, body.position))}, {260, 420}, 20, 90, 22)
-			if show_brake_walls do draw_text(gpu, fmt.ctprintf("bounds: walls orange, penetration magenta, others grey (%d drawn, %d off the ground)", brake_walls.drawn, brake_walls.unplaced), 20, 118, 18, BLACK)
+			if look.brake_walls do draw_text(gpu, fmt.ctprintf("bounds: walls orange, penetration magenta, others grey (%d drawn, %d off the ground)", scene.brake_walls.drawn, scene.brake_walls.unplaced), 20, 118, 18, BLACK)
 		}
 		draw_text(gpu, "press any pad button to use the pad   stick/arrows steer  RT/W throttle  LT/S brake  LB RB/Q E shift  A/shift clutch  B/space handbrake  R reset  Esc menu  H hit  I wipers  V/Y camera  right stick look round  C collision  X crash test (test ground)  T timing  B brake walls  F free camera (WASD QE, shift fast, right mouse look; the pad still drives)", 20, 60, 18, DARK_GREY)
 		if replay, running := crash.?; running do draw_text(gpu, fmt.ctprintf("crash test at 50 mph, 45 degrees to the wall: %.1f of %.0f s", replay.time, CRASH_RUN_TIME), 20, 150, 26, MAROON)
@@ -277,6 +250,69 @@ drive :: proc(gpu: ^Gpu, input: ^Input, setup: host.Session_Setup, volumes: soun
 		free_all(context.temp_allocator)
 	}
 	return false, ""
+}
+
+// What a drive draws, loaded once into the drive's memory.
+Drive_Scene :: struct {
+	ground:        Draw_Item, // the collision view's
+	has_ground:    bool,
+	models:        Stage_Models,
+	car_model:     Car_Model,
+	has_car_model: bool,
+	people:        [Seat]Maybe(Person_Model),
+	brake_walls:   Brake_Wall_Mesh,
+}
+
+// How a frame shows the scene.
+Scene_Look :: struct {
+	collision:   bool, // the ground by surface kind, the props' and triggers' shapes and the car's box, for the models
+	brake_walls: bool,
+	wipers:      bool,
+}
+
+load_drive_scene :: proc(gpu: ^Gpu, setup: host.Session_Setup, level: sim.Level) -> (scene: Drive_Scene) {
+	scene.ground, scene.has_ground = ground_item(level, gpu)
+	if stage, staged := setup.stage.?; staged {
+		if host.is_gltf_level(stage) {
+			scene.models = load_level_models(stage, gpu)
+		} else {
+			scene.models = load_stage_models(fmt.tprintf("%s/stages/%s", setup.assets, stage), gpu)
+		}
+		scene.brake_walls = brake_wall_mesh(level, gpu)
+	}
+	scene.car_model, scene.has_car_model = load_car_model(fmt.tprintf("%s/cars/%s/model.glb", setup.assets, setup.car), host.SURFACE_FILES[setup.tyre], gpu)
+	for file, seat in PERSON_FILES {
+		if person, loaded := load_person_model(fmt.tprintf("%s/people/%s.glb", setup.assets, file), gpu); loaded do scene.people[seat] = person
+	}
+	return
+}
+
+// The world, the local car and its people as the screen camera sees them; the view says whether it is a cockpit's.
+make_scene_frame :: proc(scene: ^Drive_Scene, gpu: ^Gpu, session: ^host.Session, screen_camera: Screen_Camera, view: camera.View, look: Scene_Look, controls: Driver_Controls, frame_time: f32) -> Frame {
+	world := session.world
+	local := host.local_car(session)
+	car, state := local.car, &local.state
+	cockpit := view.cockpit && scene.has_car_model && !look.collision
+	size := screen_size(gpu)
+	aspect := size.x / max(size.y, 1)
+	// the world never pokes into the cockpit, and each gets its own depth range
+	frame := make_frame(view_projection(screen_camera, aspect, cockpit ? WORLD_NEAR : view.near, WORLD_FAR), view_projection(screen_camera, aspect, view.near, COCKPIT_FAR))
+	if scene.has_car_model do pose_car_model(&scene.car_model, &frame, local, session.placement, session.seen[session.seat].dents, world.world, look.wipers, frame_time)
+	if look.collision {
+		if scene.has_ground do draw_items(&frame.world, {scene.ground}, 1, false, 1, .None)
+		if host.on_stage(session.setup) do draw_route(&frame.world, world.level.route_spline)
+		draw_props(&frame.world, world, state.body.position)
+		draw_triggers(&frame.world, world.level, state.body.position)
+	} else {
+		draw_stage_models(&scene.models, &frame.world, screen_camera.position, prop_moves(session), lost_props(session))
+	}
+	if look.collision || !scene.has_car_model {
+		draw_car(&frame.world, car, local.tyre, state^)
+	} else {
+		draw_car_with_people(&scene.car_model, &scene.people, &frame, cockpit, {state.steering.turn, car.steering.lock}, controls, session.passengers[session.seat], host.session_time(session))
+	}
+	if look.brake_walls do draw_brake_walls(scene.brake_walls, &frame.world)
+	return frame
 }
 
 // The right stick, x right and y down; at rest without a pad.

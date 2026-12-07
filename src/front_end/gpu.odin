@@ -3,10 +3,13 @@
 // image and draws the text over it.
 package front_end
 
+import "base:runtime"
+import "core:c"
 import "core:math"
 import "core:math/linalg"
 import "core:slice"
 import sdl "vendor:sdl3"
+import stbi "vendor:stb/image"
 import "../dds"
 
 COLOUR_FORMAT :: sdl.GPUTextureFormat.R8G8B8A8_UNORM
@@ -310,6 +313,42 @@ draw_frame :: proc(gpu: ^Gpu, frame: ^Frame) -> bool {
 	if len(frame.cockpit.draws) > 0 || len(frame.cockpit.line_positions) > 0 do draw_pass(gpu, command, &frame.cockpit, u32(world_lines), .LOAD)
 	sdl.SubmitGPUCommandBuffer(command) or_return
 	return sdl.RenderTexture(gpu.renderer, gpu.scene_image, nil, nil)
+}
+
+// The last frame's 3D, without the 2D over it, as an opaque PNG; the caller writes it.
+scene_png :: proc(gpu: ^Gpu, allocator := context.allocator) -> (png: []u8, ok: bool) {
+	if gpu.colour == nil do return nil, false
+	width, height := gpu.size.x, gpu.size.y
+	download := sdl.CreateGPUTransferBuffer(gpu.device, {usage = .DOWNLOAD, size = 4 * width * height})
+	if download == nil do return nil, false
+	defer sdl.ReleaseGPUTransferBuffer(gpu.device, download)
+	command := sdl.AcquireGPUCommandBuffer(gpu.device)
+	if command == nil do return nil, false
+	pass := sdl.BeginGPUCopyPass(command)
+	sdl.DownloadFromGPUTexture(pass, {texture = gpu.colour, w = width, h = height, d = 1}, {transfer_buffer = download})
+	sdl.EndGPUCopyPass(pass)
+	fence := sdl.SubmitGPUCommandBufferAndAcquireFence(command)
+	if fence == nil do return nil, false
+	defer sdl.ReleaseGPUFence(gpu.device, fence)
+	if !sdl.WaitForGPUFences(gpu.device, true, &fence, 1) do return nil, false
+	mapped := ([^]u8)(sdl.MapGPUTransferBuffer(gpu.device, download, false))
+	if mapped == nil do return nil, false
+	pixels := slice.clone(mapped[:4 * width * height], context.temp_allocator)
+	sdl.UnmapGPUTransferBuffer(gpu.device, download)
+	for index := 3; index < len(pixels); index += 4 do pixels[index] = 255
+	Png_Writer :: struct {
+		bytes: [dynamic]u8,
+	}
+	append_png :: proc "c" (writer: rawptr, data: rawptr, size: c.int) {
+		context = runtime.default_context()
+		append(&(^Png_Writer)(writer).bytes, ..([^]u8)(data)[:size])
+	}
+	writer := Png_Writer{make([dynamic]u8, allocator)}
+	if stbi.write_png_to_func(append_png, &writer, c.int(width), c.int(height), 4, raw_data(pixels), c.int(4 * width)) == 0 {
+		delete(writer.bytes)
+		return nil, false
+	}
+	return writer.bytes[:], true
 }
 
 // The moved positions and both lists' lines, through one transfer buffer, in a copy pass before the draws.
