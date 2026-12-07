@@ -357,6 +357,13 @@ Codriver_Word :: struct {
 	takes: []string,
 }
 
+// sound/music.forms: the game's tracks, ogg paths under sound/.
+Music_Choices :: struct {
+	menu:         string,
+	service_park: string,
+	replays:      []string, // one at random each replay
+}
+
 // Bumped whenever rbr-import's output changes shape; an install stamped with another number imports again.
-DATASET_VERSION :: 11
+DATASET_VERSION :: 12
 DATASET_VERSION_FILE :: "dataset_version"

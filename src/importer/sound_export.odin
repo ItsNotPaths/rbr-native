@@ -23,6 +23,7 @@ export_sounds :: proc(game_directory, output_directory: string, progress: ^Expor
 	reader := Field_Reader{"sound", make([dynamic]string, context.temp_allocator)}
 	car_sounds := read_car_sounds(game_directory, entries, &reader)
 	codriver := read_codriver_words(entries, &reader)
+	music := read_music_choices(entries, &reader)
 	run, has_run := open_game_exe(game_directory)
 	if !has_run do report(&reader, "no RichardBurnsRally_SSE.exe")
 	tyre_sounds: []dataset.Named_Tyre_Sound
@@ -59,7 +60,40 @@ export_sounds :: proc(game_directory, output_directory: string, progress: ^Expor
 	builder = strings.builder_make(context.temp_allocator)
 	write_forms(&builder, codriver)
 	if !write_file_whole(path_join(sound_directory, "codriver.forms"), builder.buf[:]) do return .Write_Failed
+	builder = strings.builder_make(context.temp_allocator)
+	write_forms(&builder, music)
+	if !write_file_whole(path_join(sound_directory, "music.forms"), builder.buf[:]) do return .Write_Failed
 	return .None
+}
+
+// Sound.ini's tracks: the menu's, the service park's, the replays' (Music00 to Music90).
+@(private = "file")
+read_music_choices :: proc(entries: []Audio_Entry, reader: ^Field_Reader) -> (choices: dataset.Music_Choices) {
+	data, found := audio_file(entries, "audio/sound.ini")
+	if !found {
+		report(reader, "no audio/sound.ini in audio.dat")
+		return
+	}
+	values := read_sound_ini(string(data), context.temp_allocator)
+	track :: proc(entries: []Audio_Entry, values: []Ini_Value, section, key: string, reader: ^Field_Reader) -> string {
+		named, has := sound_ini_value(values, section, key)
+		if !has do return ""
+		path, _ := strings.replace_all(strings.to_lower(named, context.temp_allocator), "\\", "/", context.temp_allocator)
+		if _, in_archive := audio_file(entries, path); !in_archive || !strings.has_prefix(path, "audio/") {
+			report(reader, "%s %s names %s, not in audio.dat", section, key, named)
+			return ""
+		}
+		return strings.trim_prefix(path, "audio/")
+	}
+	choices.menu = track(entries, values, "MUSICPC::FRONTEND", "Music", reader)
+	choices.service_park = track(entries, values, "MUSICPC::SERVICEPARK", "Music", reader)
+	replays := make([dynamic]string, context.temp_allocator)
+	for number := 0; number <= 90; number += 10 {
+		if path := track(entries, values, "MUSICPC::REPLAY", fmt.tprintf("Music%02d", number), reader); path != "" do append(&replays, path)
+	}
+	choices.replays = replays[:]
+	if choices.menu == "" || choices.service_park == "" do report(reader, "sound.ini names no menu or service park track")
+	return
 }
 
 // The English co-driver's words: each note of CoDriver.ini and each distance of Numbers.ini, with the takes it
