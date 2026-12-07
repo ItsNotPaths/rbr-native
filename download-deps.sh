@@ -12,7 +12,7 @@ cd "$(dirname "$0")"
 pins='
 forms  https://github.com/cornucopia-desktop/forms  b1983e2ec336d366dd36f187c1a932183317241a
 unicorn  https://github.com/unicorn-engine/unicorn  8028ec436f2d9376525352dd38ed9ed6b9f6be10
-gravlparty  https://github.com/ItsNotPaths/gravlparty  8d7674312e70a4a406f9ed28a1cf9212c3a716b4  sim/build.zig sim/src sim/data sim/rbr sim/libm sim/tests/rbr
+gravlparty  https://github.com/ItsNotPaths/gravlparty  ef5737868dca67258d7d55e47475b11966cdf759  sim/build.zig sim/src sim/data sim/rbr sim/libm sim/tests/rbr
 sdl3  https://github.com/libsdl-org/SDL  683181b47cfabd293e3ea409f838915b8297a4fd
 glslang  https://github.com/KhronosGroup/glslang  a8d28bd082bff18ffbe80996e922b012f915cf07
 arimo  https://github.com/googlefonts/arimo  22e482e2ce0ebb2e6f88ba49d029d60f558d5d67  fonts/ttf/Arimo-Regular.ttf OFL.txt
