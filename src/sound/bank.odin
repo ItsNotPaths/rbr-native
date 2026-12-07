@@ -15,6 +15,14 @@ Car_Bank :: struct {
 	grit_volume:   f32,
 	turbo:         Clip,
 	turbo_volume:  f32,
+	whine:         Clip,
+	whine_volumes: [2]f32, // the gearbox's, the final drive's
+	gear_changes:  []Clip,
+	dog_rings:     []Clip,
+	impacts:       []Clip,
+	impact_volume: f32,
+	screams:       []Clip,
+	scream_volume: f32,
 	surfaces:      []dataset.Tyre_Sound, // by Level.materials
 }
 
@@ -43,11 +51,6 @@ load_car_bank :: proc(assets, car: string, surface_names: []string, allocator :=
 	bank.engine, problem = load_engine(fmt.tprintf("%s/engines/%s", folder, engine), allocator)
 	if problem != "" do return
 
-	clip :: proc(folder, path: string, allocator := context.allocator) -> (Clip, string) {
-		full := fmt.tprintf("%s/%s", folder, path)
-		loaded, error := load_clip(full, allocator)
-		return loaded, error == .None ? "" : fmt.aprintf("%s: %v", full, error, allocator = allocator)
-	}
 	for path, noise in sounds.rolling {
 		bank.rolling[noise], problem = clip(folder, path, allocator)
 		if problem != "" do return
@@ -58,11 +61,31 @@ load_car_bank :: proc(assets, car: string, surface_names: []string, allocator :=
 	}
 	if bank.rumble, problem = clip(folder, sounds.rumble, allocator); problem != "" do return
 	if bank.turbo, problem = clip(folder, sounds.turbo, allocator); problem != "" do return
-	bank.grit = make([]Clip, len(sounds.grit), allocator)
-	for path, index in sounds.grit {
-		if bank.grit[index], problem = clip(folder, path, allocator); problem != "" do return
-	}
+	if bank.whine, problem = clip(folder, sounds.whine, allocator); problem != "" do return
+	if bank.grit, problem = clips(folder, sounds.grit, allocator); problem != "" do return
+	if bank.gear_changes, problem = clips(folder, sounds.gear_changes, allocator); problem != "" do return
+	if bank.dog_rings, problem = clips(folder, sounds.dog_rings, allocator); problem != "" do return
+	if bank.impacts, problem = clips(folder, sounds.impacts, allocator); problem != "" do return
+	if bank.screams, problem = clips(folder, sounds.screams, allocator); problem != "" do return
+	bank.impact_volume, bank.scream_volume = sounds.impact_volume, sounds.scream_volume
 	bank.engine_volume, bank.grit_volume, bank.turbo_volume = sounds.engine_volume, sounds.grit_volume, sounds.turbo_volume
+	bank.whine_volumes = {sounds.gearbox_whine_volume, sounds.final_drive_whine_volume}
+	return
+}
+
+@(private = "file")
+clip :: proc(folder, path: string, allocator := context.allocator) -> (Clip, string) {
+	full := fmt.tprintf("%s/%s", folder, path)
+	loaded, error := load_clip(full, allocator)
+	return loaded, error == .None ? "" : fmt.aprintf("%s: %v", full, error, allocator = allocator)
+}
+
+@(private = "file")
+clips :: proc(folder: string, paths: []string, allocator := context.allocator) -> (loaded: []Clip, problem: string) {
+	loaded = make([]Clip, len(paths), allocator)
+	for path, index in paths {
+		if loaded[index], problem = clip(folder, path, allocator); problem != "" do return
+	}
 	return
 }
 

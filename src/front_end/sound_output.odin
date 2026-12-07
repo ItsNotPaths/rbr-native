@@ -22,6 +22,8 @@ Car_Sound :: struct {
 	mixer:       sound.Mixer,
 	ticks:       u64, // the world's at the last frame
 	hub_heights: [sim.Corner]Maybe(f32), // each tyre's last step, for how fast it is pressed in
+	gear:        sim.Gear, // engaged at the last frame
+	teeth:       dataset.Car_Gear_Teeth,
 	codriver:    Maybe(Codriver_Sound), // none off a game stage, or without the words
 }
 
@@ -41,6 +43,12 @@ open_car_sound :: proc(session: ^host.Session, volumes: sound.Volumes) -> Maybe(
 		log.warnf("no sound: %s", problem)
 		return nil
 	}
+	car_path := fmt.tprintf("%s/cars/%s/%s.forms", session.setup.assets, session.setup.car, host.SURFACE_FILES[session.setup.tyre])
+	teeth, teeth_error := dataset_loader.load_car_gear_teeth(car_path)
+	if teeth_error.problem != "" {
+		log.warnf("no sound: %s", teeth_error.problem)
+		return nil
+	}
 	if !sdl.InitSubSystem({.AUDIO}) {
 		log.warnf("no sound: %s", sdl.GetError())
 		return nil
@@ -53,7 +61,8 @@ open_car_sound :: proc(session: ^host.Session, volumes: sound.Volumes) -> Maybe(
 		return nil
 	}
 	sdl.ResumeAudioStreamDevice(stream)
-	result := Car_Sound{stream = stream, bank = bank, mixer = {volumes = volumes}, ticks = session.world.ticks}
+	result := Car_Sound{stream = stream, bank = bank, mixer = {volumes = volumes}, ticks = session.world.ticks, teeth = teeth}
+	result.gear = host.local_car(session).state.drivetrain.gear
 	result.voices = sound.start_car_voices(bank)
 	result.codriver = open_codriver(session)
 	return result
@@ -103,6 +112,10 @@ feed_car_sound :: proc(car_sound: ^Car_Sound, session: ^host.Session, eye, ahead
 	steps := int(session.world.ticks - car_sound.ticks)
 	car_sound.ticks = session.world.ticks
 	noise := car_noise(car_sound, seat^, steps)
+	hits := host.take_heard_hits(session, session.seat)
+	impacts := make([]sound.Impact_Noise, hits.count, context.temp_allocator)
+	for hit, index in hits.list[:hits.count] do impacts[index] = {hit.point, hit.impulse}
+	noise.impacts = impacts
 	car_sound.mixer.listener = {eye, linalg.normalize(linalg.cross(ahead, up))}
 	codriver, has_codriver := &car_sound.codriver.?
 	if has_codriver do sound.reach_calls(&codriver.codriver, codriver.bank, route_distance(session), linalg.length(seat.state.body.velocity))
@@ -116,6 +129,28 @@ feed_car_sound :: proc(car_sound: ^Car_Sound, session: ^host.Session, eye, ahead
 	if has_codriver do sound.mix_codriver(&codriver.codriver, &car_sound.mixer, frames)
 	for &sample in frames do sample = clamp(sample, -1, 1)
 	sdl.PutAudioStreamData(car_sound.stream, raw_data(frames), i32(len(frames) * size_of(f32)))
+}
+
+// The gearbox's part of the car's noise; the load is the crank's torque while a gear is in.
+@(private = "file")
+transmission_noise :: proc(car_sound: ^Car_Sound, seat: sim.Car_Seat, drive: sim.Drive_Report) -> (noise: sound.Transmission_Noise) {
+	drivetrain := seat.state.drivetrain
+	noise.carrier_speed = sim.gearbox_speed(seat.car.drivetrain, drivetrain)
+	noise.final_drive_teeth = car_sound.teeth.final_drive_gear
+	switch gear in drivetrain.gear {
+	case sim.Neutral:
+	case sim.Reverse:
+		noise.pinion_teeth = car_sound.teeth.reverse_pinion
+		noise.load = abs(drive.engine_torque)
+	case sim.Forward_Gear:
+		if gear.index < len(car_sound.teeth.forward_pinions) do noise.pinion_teeth = car_sound.teeth.forward_pinions[gear.index]
+		noise.load = abs(drive.engine_torque)
+	}
+	if drivetrain.clutch_slipping && drivetrain.shift == nil do noise.clutch_slip = abs(drivetrain.speeds[.Engine] - drivetrain.speeds[.Input])
+	noise.clutch_engaged = 1 - drive.commands.drivetrain.clutch
+	noise.gear_changed = drivetrain.gear != car_sound.gear
+	car_sound.gear = drivetrain.gear
+	return
 }
 
 // What the sound hears of the car from its last step.
@@ -134,6 +169,7 @@ car_noise :: proc(car_sound: ^Car_Sound, seat: sim.Car_Seat, steps: int) -> (noi
 	}
 	noise.throttle = drive.commands.throttle
 	noise.fire = drive.commands.fire
+	noise.transmission = transmission_noise(car_sound, seat, drive)
 	elapsed := f32(max(steps, 1)) * sim.STEP_TIME
 	for wheel, corner in drive.wheels {
 		contact, touching := wheel.contact.?

@@ -15,6 +15,18 @@ GRIT_COUNT_RATE :: 60 // the original counted frames to the next hit; ours count
 TURBO_PER_SHAFT :: 0.0004 // playback rate per rad/s
 TURBO_FULL :: 13000 // shaft rad/s times boost at full loudness
 TURBO_OUTSIDE :: 1.0 / 3 // its loudness heard from outside the car
+// the whine's playback rate per Hz of tone, the gearbox's and the final drive's; held to a band
+WHINE_PER_HERTZ :: [2]f32{1.0 / 1488, 1.0 / 744}
+WHINE_LOWEST :: 0.125
+WHINE_HIGHEST :: 4
+WHINE_FULL_LOAD :: 600 // N m through the gearbox at full loudness
+IMPACT_HEARD :: 100 // N s of hit the body sounds from
+IMPACT_SCREAM :: 8000 // N s, from inside the car the crew cry out
+IMPACT_SPOT :: 0.5 // m: a hit this near one still sounding only keeps that one going
+IMPACT_HOLD :: 4 // s a hit's spot stays taken
+IMPACT_NEAR :: 100
+GEAR_CHANGE_GAIN :: 0.9
+DOG_RING_GAIN :: 0.7 // at the clutch fully engaged
 
 // What the car does this frame, from the last step, world frame.
 Car_Noise :: struct {
@@ -24,7 +36,25 @@ Car_Noise :: struct {
 	fire:         [ENGINE_CYLINDERS]bool,
 	turbo:        Maybe(Turbo_Noise), // none without a turbo
 	wheels:       [CORNERS]Maybe(Wheel_Noise), // none off the ground
+	transmission: Transmission_Noise,
+	impacts:      []Impact_Noise, // since the last frame
 	steps:        int, // fixed steps since the last frame
+}
+
+// One hit on the body, world frame.
+Impact_Noise :: struct {
+	position: [3]f32,
+	impulse:  f32, // N s
+}
+
+Transmission_Noise :: struct {
+	carrier_speed:     f32, // rad/s, the driven carrier's
+	pinion_teeth:      Maybe(int), // the engaged gear's; none in neutral
+	final_drive_teeth: int,
+	load:              f32, // N m through the gearbox
+	clutch_slip:       f32, // rad/s, the engine off the gearbox's input; none while a shift runs
+	clutch_engaged:    f32, // 0 to 1
+	gear_changed:      bool, // since the last frame
 }
 
 Turbo_Noise :: struct {
@@ -47,6 +77,10 @@ Wheel_Noise :: struct {
 Car_Voices :: struct {
 	engine: Engine_Voice,
 	turbo:  Loop,
+	whines: [2]Loop, // the gearbox's, the final drive's
+	rattle: f32, // s toward the next dog ring
+	spots:  [dynamic]Impact_Spot, // hits still sounding
+	scream: f32, // s left of the crew's cry
 	wheels: [CORNERS]Wheel_Voice,
 	random: Random,
 }
@@ -67,6 +101,7 @@ start_car_voices :: proc(bank: ^Car_Bank) -> (voices: Car_Voices) {
 	voices.engine.points = make([]Engine_Point, len(bank.engine))
 	copy(voices.engine.points, bank.engine)
 	voices.turbo = {&bank.turbo, 0}
+	voices.whines = {{&bank.whine, 0}, {&bank.whine, 0}}
 	for &wheel in voices.wheels {
 		for &layer in wheel.layers do layer = {&bank.rolling[.Gravel], 0}
 		wheel.rumble = {&bank.rumble, 0}
@@ -91,6 +126,9 @@ mix_car :: proc(voices: ^Car_Voices, bank: ^Car_Bank, mixer: ^Mixer, noise: Car_
 		}
 	}
 
+	if inside do mix_transmission(voices, bank, mixer, noise.transmission, mono, frames, frame_time)
+	hear_impacts(voices, bank, mixer, noise.impacts, inside, frame_time)
+
 	heard_grit := linalg.distance(noise.position, mixer.listener.position) <= GRIT_HEARD_WITHIN
 	for &wheel, corner in voices.wheels {
 		contact, touching := noise.wheels[corner].?
@@ -111,6 +149,72 @@ mix_car :: proc(voices: ^Car_Voices, bank: ^Car_Bank, mixer: ^Mixer, noise: Car_
 			place(frames, mono, mixer.listener, {contact.position, TYRE_NEAR}, wheel.rumble_gain)
 		}
 		if heard_grit && sound.first != .Tarmac do throw_grit(voices, &wheel, bank, mixer, sound, contact, frame_time)
+	}
+}
+
+// Heard only inside the car: the transmission's whine at two pitches, the gearbox's teeth and the final drive's, loud
+// with the load; a gear change; the dog rings of a slipping clutch.
+@(private = "file")
+mix_transmission :: proc(voices: ^Car_Voices, bank: ^Car_Bank, mixer: ^Mixer, transmission: Transmission_Noise, mono, frames: []f32, frame_time: f32) {
+	turns := transmission.carrier_speed / (2 * math.PI)
+	teeth := [2]f32{f32(transmission.pinion_teeth.? or_else 0), f32(transmission.final_drive_teeth)}
+	per_hertz := WHINE_PER_HERTZ
+	level := min(transmission.load, WHINE_FULL_LOAD) / WHINE_FULL_LOAD
+	for &whine, index in voices.whines {
+		gain := level * bank.whine_volumes[index]
+		if gain < 0.001 do continue
+		tone := turns * teeth[index]
+		play_loop(&whine, mono, clamp((tone != 0 ? tone : 1) * per_hertz[index], WHINE_LOWEST, WHINE_HIGHEST))
+		place(frames, mono, mixer.listener, {mixer.listener.position, 1}, gain * mixer.volumes.engine)
+	}
+	if transmission.gear_changed && len(bank.gear_changes) > 0 {
+		clip := &bank.gear_changes[next_random(&voices.random) % u32(len(bank.gear_changes))]
+		play_shot(mixer, {clip = clip, pitch = 1, gain = GEAR_CHANGE_GAIN * mixer.volumes.effects, placement = {mixer.listener.position, 1}})
+	}
+	// the original waited rate / (2 pi) seconds for the first rattle, then one each 1 / rate: it compared a time with
+	// a rate
+	rate := transmission.clutch_slip / (2 * math.PI) * 0.5
+	if rate <= 0 || len(bank.dog_rings) == 0 do return
+	voices.rattle += frame_time
+	if voices.rattle < rate / (2 * math.PI) do return
+	voices.rattle -= 1 / rate
+	clip := &bank.dog_rings[next_random(&voices.random) % u32(len(bank.dog_rings))]
+	gain := DOG_RING_GAIN * transmission.clutch_engaged * mixer.volumes.effects
+	play_shot(mixer, {clip = clip, pitch = 1, gain = gain, placement = {mixer.listener.position, 1}})
+}
+
+Impact_Spot :: struct {
+	position: [3]f32,
+	left:     f32, // s
+}
+
+// The body's hits: one of the impact sounds where it hit, the harder the later in the list, up to two past it at
+// random; a hit by one still sounding only keeps that one going. The hardest make the crew cry out.
+@(private = "file")
+hear_impacts :: proc(voices: ^Car_Voices, bank: ^Car_Bank, mixer: ^Mixer, impacts: []Impact_Noise, inside: bool, frame_time: f32) {
+	for index := len(voices.spots) - 1; index >= 0; index -= 1 {
+		voices.spots[index].left -= frame_time
+		if voices.spots[index].left <= 0 do unordered_remove(&voices.spots, index)
+	}
+	voices.scream = max(voices.scream - frame_time, 0)
+	hits: for impact in impacts {
+		if impact.impulse < IMPACT_HEARD || len(bank.impacts) == 0 do continue
+		for &spot in voices.spots {
+			if linalg.distance(spot.position, impact.position) >= IMPACT_SPOT do continue
+			spot.left = IMPACT_HOLD
+			continue hits
+		}
+		append(&voices.spots, Impact_Spot{impact.position, IMPACT_HOLD})
+		count := len(bank.impacts)
+		pick := int(next_random(&voices.random) % 3) + int((impact.impulse + 300) * 0.005)
+		if pick >= count do pick = count - int(next_random(&voices.random) % 3) - 1
+		pick = max(pick, 0)
+		play_shot(mixer, {clip = &bank.impacts[pick], pitch = 1, gain = bank.impact_volume * mixer.volumes.effects, placement = {impact.position, IMPACT_NEAR}})
+		if inside && impact.impulse > IMPACT_SCREAM && voices.scream == 0 && len(bank.screams) > 0 {
+			scream := &bank.screams[next_random(&voices.random) % u32(len(bank.screams))]
+			voices.scream = f32(len(scream.samples)) / f32(scream.rate)
+			play_shot(mixer, {clip = scream, pitch = 1, gain = bank.scream_volume * mixer.volumes.codriver, placement = {mixer.listener.position, 1}})
+		}
 	}
 }
 
