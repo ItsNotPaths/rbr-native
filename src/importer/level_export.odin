@@ -12,7 +12,7 @@ import "../gltf"
 
 UNDEFINED_SURFACE :: 0 // the surface id the game fell back to
 
-// (hole level-export :tags level :sev unchecked :needs (glb-writer)) each Maps/<stage>.col, .mat, .trk and .dls to stages/<stage>/: collision.glb (the ground, every triangle with its surface maps, uvs and weights; the scene's extras.rbr the stage's name, road and conditions, by the exe's switches on the stage's number and its file's letter), surfaces.forms (the maps of each wetness and wear, by surface name), route.forms (spline, timing lines, brake wall quads), prop_collision.forms (the .trk's prop shapes and placements). The root chunk's two record arrays (flat quads a wheel stands on) are not exported yet.
+// (hole level-export :tags level :sev unchecked :needs (glb-writer)) each Maps/<stage>.col, .mat, .trk and .dls to stages/<stage>/: collision.glb (the ground, every triangle with its surface maps, uvs and weights; the scene's extras.rbr the stage's name, road and conditions, by the exe's switches on the stage's number and its file's letter), surfaces.forms (the maps of each wetness and wear, by surface name), route.forms (spline, timing lines, brake wall quads), prop_collision.forms (the .trk's prop shapes and placements), pacenotes.forms (the co-driver's calls). The root chunk's two record arrays (flat quads a wheel stands on) are not exported yet.
 export_levels :: proc(game_directory, output_directory: string, progress: ^Export_Progress) -> Export_Error {
 	run, has_run := open_game_exe(game_directory)
 	if !has_run do return .Bad_Input
@@ -21,13 +21,14 @@ export_levels :: proc(game_directory, output_directory: string, progress: ^Expor
 	names := extract_surface_names(run, &reader)
 	stage_names, has_stage_names := find_stage_names(run, &reader)
 	stage_surfaces, has_stage_surfaces := find_stage_surfaces(run, &reader)
+	namer, has_namer := find_pacenote_namer(run, &reader)
 	texts := read_game_texts(game_directory, &reader)
 	// a surface physics.lsp does not define read as Undefined in the game
 	defined := make(map[string]bool, context.temp_allocator)
 	for material in physics_materials(game_directory, &reader) do defined[material.name] = true
 	for &entry in names do if name, named := entry.?; named && !defined[name] do entry = names[UNDEFINED_SURFACE]
 	for problem in reader.problems do log.warn(problem)
-	if len(reader.problems) > 0 || !has_stage_names || !has_stage_surfaces do return .Bad_Input
+	if len(reader.problems) > 0 || !has_stage_names || !has_stage_surfaces || !has_namer do return .Bad_Input
 
 	maps := path_join(game_directory, "Maps")
 	entries, error := os.read_all_directory_by_path(maps, context.temp_allocator)
@@ -43,13 +44,13 @@ export_levels :: proc(game_directory, output_directory: string, progress: ^Expor
 		folder := path_join(output_directory, "stages", strings.to_lower(stem, context.temp_allocator))
 		header, has_header := stage_header(run, stage_names, stage_surfaces, texts, stem)
 		if !has_header do return stage_problem(stem, "the exe's name and road for its number", .Missing)
-		export_level(path_join(maps, stem), folder, &names, header) or_return
+		export_level(path_join(maps, stem), folder, &names, namer, header) or_return
 	}
 	return .None
 }
 
 @(private = "file")
-export_level :: proc(stem, folder: string, names: ^Surface_Names, header: gltf.Scene_Header) -> Export_Error {
+export_level :: proc(stem, folder: string, names: ^Surface_Names, namer: Pacenote_Namer, header: gltf.Scene_Header) -> Export_Error {
 	files: [4][]u8
 	for extension, index in ([]string{"col", "mat", "trk", "dls"}) {
 		error: Read_Error
@@ -69,6 +70,11 @@ export_level :: proc(stem, folder: string, names: ^Surface_Names, header: gltf.S
 	if props_error != .None do return stage_problem(stem, "trk props", props_error)
 	lines, lines_error := read_timing_lines(files[3], context.temp_allocator)
 	if lines_error != .None do return stage_problem(stem, "dls", lines_error)
+	events, _ := read_driveline_events(files[3], context.temp_allocator)
+	reader := Field_Reader{stem, make([dynamic]string, context.temp_allocator)}
+	pacenotes := dataset.Stage_Pacenotes{pacenote_calls(namer, events, &reader, context.temp_allocator)}
+	for problem in reader.problems do log.warn(problem)
+	if len(reader.problems) > 0 do return .Bad_Input
 	surfaces := stage_surfaces(stem, sets, names) or_return
 	prop_collision := stage_prop_collision(stem, props, names) or_return
 	// a map index past the maps read as Undefined in the game; it now names the Undefined map stage_surfaces adds
@@ -86,6 +92,9 @@ export_level :: proc(stem, folder: string, names: ^Surface_Names, header: gltf.S
 	strings.builder_reset(&builder)
 	write_forms(&builder, prop_collision)
 	if !write_file_whole(path_join(folder, "prop_collision.forms"), builder.buf[:]) do return .Write_Failed
+	strings.builder_reset(&builder)
+	write_forms(&builder, pacenotes)
+	if !write_file_whole(path_join(folder, "pacenotes.forms"), builder.buf[:]) do return .Write_Failed
 	return .None
 }
 

@@ -300,42 +300,62 @@ read_prop_shapes :: proc(data: []u8, allocator := context.allocator) -> ([]Prop_
 	return shapes, .None
 }
 
-// The start, finish and split events of the .dls's set named Driveline (any case). Other events (pacenotes and
-// such) are left.
-read_timing_lines :: proc(data: []u8, allocator := context.allocator) -> (Timing_Lines, Read_Error) {
-	if len(data) > STAGE_MOST_BYTES do return {}, .Too_Large
-	if !inside(data, 0, 0x38) || string(data[:8]) != "MINAATAD" || word32(data, 8) != 0x12 || word32(data, 12) != 0 do return {}, .Bad_Layout
+// One event of the .dls's Driveline set: a line, a pacenote or a distance marker, by its kind.
+Driveline_Event :: struct {
+	kind:     u32,
+	flags:    u32,
+	distance: f32, // m along the route
+}
+
+START_EVENT :: 0x15
+FINISH_EVENT :: 0x16
+SPLIT_EVENT :: 0x17
+
+// The start, finish and split events of the .dls's set named Driveline (any case).
+read_timing_lines :: proc(data: []u8, allocator := context.allocator) -> (lines: Timing_Lines, error: Read_Error) {
+	events := read_driveline_events(data, context.temp_allocator) or_return
+	splits := make([dynamic]f32, allocator)
+	for event in events {
+		switch event.kind {
+		case START_EVENT:
+			lines.start = event.distance
+		case FINISH_EVENT:
+			lines.finish = event.distance
+		case SPLIT_EVENT:
+			append(&splits, event.distance)
+		}
+	}
+	lines.splits = splits[:]
+	return lines, .None
+}
+
+// The events of the .dls's set named Driveline (any case), by distance; the file groups them by kind.
+read_driveline_events :: proc(data: []u8, allocator := context.allocator) -> ([]Driveline_Event, Read_Error) {
+	if len(data) > STAGE_MOST_BYTES do return nil, .Too_Large
+	if !inside(data, 0, 0x38) || string(data[:8]) != "MINAATAD" || word32(data, 8) != 0x12 || word32(data, 12) != 0 do return nil, .Bad_Layout
 	sets, names := int(word32(data, 0x10)), int(word32(data, 0x10 + 4 * 7))
-	if !inside(data, sets, 4) || !inside(data, names, 4) do return {}, .Bad_Layout
+	if !inside(data, sets, 4) || !inside(data, names, 4) do return nil, .Bad_Layout
 	set_count, names_size := int(word32(data, sets)), int(word32(data, names))
-	if set_count > len(data) / 8 || !inside(data, sets + 4, 8 * set_count) || !inside(data, names + 4, names_size) do return {}, .Bad_Layout
+	if set_count > len(data) / 8 || !inside(data, sets + 4, 8 * set_count) || !inside(data, names + 4, names_size) do return nil, .Bad_Layout
 	text := data[names + 4:][:names_size]
 	for index in 0 ..< set_count {
 		record := int(word32(data, sets + 4 + 8 * index))
-		if !inside(data, record, 17 * 4) do return {}, .Bad_Layout
+		if !inside(data, record, 17 * 4) do return nil, .Bad_Layout
 		name_at := int(word32(data, record))
 		end := name_at
 		for end < len(text) && text[end] != 0 do end += 1
-		if end >= len(text) do return {}, .Bad_Layout
+		if end >= len(text) do return nil, .Bad_Layout
 		if !strings.equal_fold(string(text[name_at:end]), "Driveline") do continue
 
-		event_count, events := int(word32(data, record + 6 * 4)), int(word32(data, record + 14 * 4))
-		if event_count > len(data) / 12 || !inside(data, events, 12 * event_count) do return {}, .Bad_Layout
-		lines: Timing_Lines
-		splits := make([dynamic]f32, allocator)
-		for event in 0 ..< event_count {
-			distance := transmute(f32)word32(data, events + 12 * event + 8)
-			switch word32(data, events + 12 * event) {
-			case 0x15:
-				lines.start = distance
-			case 0x16:
-				lines.finish = distance
-			case 0x17:
-				append(&splits, distance)
-			}
+		event_count, at := int(word32(data, record + 6 * 4)), int(word32(data, record + 14 * 4))
+		if event_count > len(data) / 12 || !inside(data, at, 12 * event_count) do return nil, .Bad_Layout
+		events := make([]Driveline_Event, event_count, allocator)
+		for &event, number in events {
+			word := at + 12 * number
+			event = {word32(data, word), word32(data, word + 4), transmute(f32)word32(data, word + 8)}
 		}
-		lines.splits = splits[:]
-		return lines, .None
+		slice.stable_sort_by(events, proc(first, second: Driveline_Event) -> bool {return first.distance < second.distance})
+		return events, .None
 	}
-	return {}, .Missing
+	return nil, .Missing
 }

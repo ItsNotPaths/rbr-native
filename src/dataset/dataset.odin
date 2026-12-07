@@ -308,6 +308,30 @@ Car_Engine_Sound :: struct {
 	engine: string, // sound/engines/<engine>
 }
 
+// stages/<stage>/pacenotes.forms: what the co-driver says along the route, each call words of sound/codriver.forms.
+Stage_Pacenotes :: struct {
+	calls: []Pacenote,
+}
+Pacenote :: struct {
+	distance: f32, // m along the route, where the note is
+	words:    []string,
+	timing:   Call_Timing,
+}
+Call_Timing :: enum {
+	Ahead, // said the player's lead time before the car gets there
+	Passing, // said as the car crosses it
+}
+
+// sound/codriver.forms: the co-driver's words, each one or more takes, one picked at random each time; ogg paths
+// under sound/.
+Codriver_Words :: struct {
+	words: []Codriver_Word,
+}
+Codriver_Word :: struct {
+	name:  string,
+	takes: []string,
+}
+
 // Bumped whenever rbr-import's output changes shape; an install stamped with another number imports again.
-DATASET_VERSION :: 8
+DATASET_VERSION :: 9
 DATASET_VERSION_FILE :: "dataset_version"

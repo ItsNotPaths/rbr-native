@@ -22,6 +22,7 @@ export_sounds :: proc(game_directory, output_directory: string, progress: ^Expor
 	}
 	reader := Field_Reader{"sound", make([dynamic]string, context.temp_allocator)}
 	car_sounds := read_car_sounds(game_directory, entries, &reader)
+	codriver := read_codriver_words(entries, &reader)
 	run, has_run := open_game_exe(game_directory)
 	if !has_run do report(&reader, "no RichardBurnsRally_SSE.exe")
 	tyre_sounds: []dataset.Named_Tyre_Sound
@@ -55,7 +56,46 @@ export_sounds :: proc(game_directory, output_directory: string, progress: ^Expor
 	builder = strings.builder_make(context.temp_allocator)
 	write_forms(&builder, dataset.Tyre_Sound_Table{tyre_sounds})
 	if !write_file_whole(path_join(sound_directory, "tyres.forms"), builder.buf[:]) do return .Write_Failed
+	builder = strings.builder_make(context.temp_allocator)
+	write_forms(&builder, codriver)
+	if !write_file_whole(path_join(sound_directory, "codriver.forms"), builder.buf[:]) do return .Write_Failed
 	return .None
+}
+
+// The English co-driver's words: each note of CoDriver.ini and each distance of Numbers.ini, with the takes it
+// lists that audio.dat has. The game's English lists PLUS and MINUS with no files; a word left without takes is
+// left out.
+@(private = "file")
+read_codriver_words :: proc(entries: []Audio_Entry, reader: ^Field_Reader) -> dataset.Codriver_Words {
+	words := make([dynamic]dataset.Codriver_Word, context.temp_allocator)
+	sources := [2]struct {
+		ini, section, folder: string,
+	}{{"audio/codriver.ini", "PACENOTE::", "audio/speech/pacenote"}, {"audio/numbers.ini", "RANGE::", "audio/speech/number"}}
+	for source in sources {
+		data, found := audio_file(entries, source.ini)
+		if !found {
+			report(reader, "no %s in audio.dat", source.ini)
+			continue
+		}
+		values := read_sound_ini(string(data), context.temp_allocator)
+		for value in values {
+			if value.key != "Sounds" || !strings.has_prefix(value.section, source.section) do continue
+			count, _ := strconv.parse_int(value.value)
+			takes := make([dynamic]string, context.temp_allocator)
+			for index in 0 ..< count {
+				file := sound_ini_value(values, value.section, fmt.tprintf("Snd%d", index)) or_continue
+				path := strings.to_lower(fmt.tprintf("%s/%s.ogg", source.folder, file), context.temp_allocator)
+				if _, in_archive := audio_file(entries, path); in_archive do append(&takes, strings.trim_prefix(path, "audio/"))
+			}
+			name := strings.trim_prefix(value.section, source.section)
+			if len(takes) == 0 {
+				log.infof("co-driver word %s left out: no takes in audio.dat", name)
+				continue
+			}
+			append(&words, dataset.Codriver_Word{name, takes[:]})
+		}
+	}
+	return {words[:]}
 }
 
 @(private = "file")
