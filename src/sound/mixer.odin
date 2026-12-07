@@ -8,12 +8,13 @@ DEFAULT_VOLUME :: 0.9 // each of the player's volumes, as the original started
 
 // The player's volumes, 0 to 1.
 Volumes :: struct {
-	engine:  f32,
-	effects: f32,
-	tyres:   f32,
+	engine:   f32,
+	effects:  f32,
+	tyres:    f32,
+	codriver: f32,
 }
 
-DEFAULT_VOLUMES :: Volumes{DEFAULT_VOLUME, DEFAULT_VOLUME, DEFAULT_VOLUME}
+DEFAULT_VOLUMES :: Volumes{DEFAULT_VOLUME, DEFAULT_VOLUME, DEFAULT_VOLUME, DEFAULT_VOLUME}
 
 // Where the sound is heard from, world frame.
 Listener :: struct {

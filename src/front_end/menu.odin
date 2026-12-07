@@ -32,7 +32,7 @@ MENU_TITLES := [Menu_Screen]cstring {
 // the screens a drive's picks run through, each shown above the next
 DRIVE_PICKS :: [?]Menu_Screen{.Car, .Stage, .Road}
 MAIN_ROWS := []string{"Drive", "Sound"}
-VOLUME_ROWS := []string{"Engine", "Effects", "Tyres"}
+VOLUME_ROWS := []string{"Engine", "Effects", "Tyres", "Co-driver"}
 VOLUME_STEP :: 0.05 // the original's sliders'
 
 FLAT_AREA :: "Flat area" // the stage list's first row, for no stage
@@ -192,8 +192,10 @@ volume_of :: proc(volumes: ^sound.Volumes, row: int) -> ^f32 {
 		return &volumes.engine
 	case 1:
 		return &volumes.effects
+	case 2:
+		return &volumes.tyres
 	}
-	return &volumes.tyres
+	return &volumes.codriver
 }
 
 // "<name>, <conditions>", as much of it as the header has; the folder without a name.

@@ -88,6 +88,12 @@ ninja -C vendor/glslang/build glslang-standalone >/dev/null
 # shellcheck disable=SC2086
 (cd vendor/gravlparty/sim && zig build $world_flags)
 mkdir -p build/shaders
+# stb_vorbis for the speech and music: Odin's tree has its source and the Windows library, not always the Unix archive
+stb_library="$(odin root)/vendor/stb/lib/stb_vorbis.a"
+if [ -z "$executable" ] && [ ! -f "$stb_library" ]; then
+	cc -c -O2 -fPIC "$(odin root)/vendor/stb/src/stb_vorbis.c" -o build/stb_vorbis.o
+	ar rcs "$stb_library" build/stb_vorbis.o
+fi
 # the front end's shaders, SPIR-V, which it embeds
 for shader in src/front_end/shaders/*.vert src/front_end/shaders/*.frag; do
 	vendor/glslang/build/StandAlone/glslang$executable -V --quiet -o "build/shaders/$(basename "$shader").spv" "$shader"

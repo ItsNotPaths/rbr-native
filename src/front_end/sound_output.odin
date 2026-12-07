@@ -1,8 +1,12 @@
 package front_end
 
+import "core:fmt"
 import "core:log"
 import "core:math/linalg"
+import "core:os"
 import sdl "vendor:sdl3"
+import "../dataset"
+import "../dataset_loader"
 import "../host"
 import "../sound"
 import sim "../../vendor/gravlparty/sim/rbr"
@@ -18,6 +22,13 @@ Car_Sound :: struct {
 	mixer:       sound.Mixer,
 	ticks:       u64, // the world's at the last frame
 	hub_heights: [sim.Corner]Maybe(f32), // each tyre's last step, for how fast it is pressed in
+	codriver:    Maybe(Codriver_Sound), // none off a game stage, or without the words
+}
+
+Codriver_Sound :: struct {
+	bank:     ^sound.Codriver_Bank, // the waiting words point into it
+	calls:    []dataset.Pacenote,
+	codriver: sound.Codriver,
 }
 
 // The local car's sound on the default device; none when there is no device or the dataset lacks it, and the drive
@@ -44,7 +55,41 @@ open_car_sound :: proc(session: ^host.Session, volumes: sound.Volumes) -> Maybe(
 	sdl.ResumeAudioStreamDevice(stream)
 	result := Car_Sound{stream = stream, bank = bank, mixer = {volumes = volumes}, ticks = session.world.ticks}
 	result.voices = sound.start_car_voices(bank)
+	result.codriver = open_codriver(session)
 	return result
+}
+
+// The stage's pacenotes and the words to say them; none for a level without them.
+@(private = "file")
+open_codriver :: proc(session: ^host.Session) -> Maybe(Codriver_Sound) {
+	stage, staged := session.setup.stage.?
+	if !staged || host.is_gltf_level(stage) do return nil
+	path := fmt.tprintf("%s/stages/%s/pacenotes.forms", session.setup.assets, stage)
+	if !os.exists(path) do return nil
+	pacenotes: dataset.Stage_Pacenotes
+	if problem := dataset_loader.load_form(path, pacenotes); problem != "" {
+		log.warnf("no co-driver: %s", problem)
+		return nil
+	}
+	bank := new(sound.Codriver_Bank)
+	problem: string
+	bank^, problem = sound.load_codriver_bank(session.setup.assets)
+	if problem != "" {
+		log.warnf("no co-driver: %s", problem)
+		return nil
+	}
+	return Codriver_Sound{bank, pacenotes.calls, sound.start_codriver(pacenotes.calls, route_distance(session))}
+}
+
+// The calls again from where the car stands, after a restart.
+restart_codriver :: proc(car_sound: ^Car_Sound, session: ^host.Session) {
+	if codriver, has_codriver := &car_sound.codriver.?; has_codriver do codriver.codriver = sound.start_codriver(codriver.calls, route_distance(session))
+}
+
+// m along the stage's route the local car is
+@(private = "file")
+route_distance :: proc(session: ^host.Session) -> f32 {
+	return sim.route_distance(session.world.level.route_spline, host.local_car(session).state.progress)
 }
 
 close_car_sound :: proc(car_sound: ^Car_Sound) {
@@ -59,6 +104,8 @@ feed_car_sound :: proc(car_sound: ^Car_Sound, session: ^host.Session, eye, ahead
 	car_sound.ticks = session.world.ticks
 	noise := car_noise(car_sound, seat^, steps)
 	car_sound.mixer.listener = {eye, linalg.normalize(linalg.cross(ahead, up))}
+	codriver, has_codriver := &car_sound.codriver.?
+	if has_codriver do sound.reach_calls(&codriver.codriver, codriver.bank, route_distance(session), linalg.length(seat.state.body.velocity))
 
 	queued := int(sdl.GetAudioStreamQueued(car_sound.stream)) / (2 * size_of(f32))
 	wanted := int(SOUND_AHEAD * sound.OUTPUT_RATE) - queued
@@ -66,6 +113,7 @@ feed_car_sound :: proc(car_sound: ^Car_Sound, session: ^host.Session, eye, ahead
 	frames := make([]f32, 2 * wanted, context.temp_allocator)
 	sound.mix_car(&car_sound.voices, car_sound.bank, &car_sound.mixer, noise, inside, frames, frame_time)
 	sound.mix_shots(&car_sound.mixer, frames)
+	if has_codriver do sound.mix_codriver(&codriver.codriver, &car_sound.mixer, frames)
 	for &sample in frames do sample = clamp(sample, -1, 1)
 	sdl.PutAudioStreamData(car_sound.stream, raw_data(frames), i32(len(frames) * size_of(f32)))
 }

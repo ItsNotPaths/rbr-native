@@ -53,15 +53,26 @@ read_wav :: proc(data: []u8, allocator := context.allocator) -> (clip: Clip, err
 }
 
 load_clip :: proc(path: string, allocator := context.allocator) -> (Clip, Wav_Error) {
+	data, found, small := read_file_capped(path, WAV_MOST_BYTES)
+	if !found do return {}, .Missing
+	if !small do return {}, .Too_Large
+	return read_wav(data, allocator)
+}
+
+// A file's bytes in the temp allocator; small: no bigger than most, else not read.
+@(private)
+read_file_capped :: proc(path: string, most: i64) -> (data: []u8, found: bool, small: bool) {
 	file, open_error := os.open(path)
-	if open_error != nil do return {}, .Missing
+	if open_error != nil do return
 	defer os.close(file)
 	size, size_error := os.file_size(file)
-	if size_error != nil do return {}, .Missing
-	if size > WAV_MOST_BYTES do return {}, .Too_Large
-	data := make([]u8, size, context.temp_allocator)
-	if read, read_error := os.read_full(file, data); read_error != nil || read != len(data) do return {}, .Missing
-	return read_wav(data, allocator)
+	if size_error != nil do return
+	found = true
+	if size > most do return
+	data = make([]u8, size, context.temp_allocator)
+	read, read_error := os.read_full(file, data)
+	if read_error != nil || read != len(data) do return nil, false, false
+	return data, true, true
 }
 
 @(private)

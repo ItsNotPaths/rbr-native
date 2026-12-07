@@ -207,6 +207,7 @@ drive :: proc(gpu: ^Gpu, input: ^Input, setup: host.Session_Setup, volumes: soun
 		}
 		if key_pressed(input, .R) {
 			restart_or_exit(session)
+			if playing, has_sound := &car_sound.?; has_sound do restart_codriver(playing, session)
 			camera.car_moved(&driving_camera)
 			steering = 0
 			record_reset(&recorder)

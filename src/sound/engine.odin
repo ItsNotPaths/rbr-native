@@ -45,7 +45,8 @@ Engine_Voice :: struct {
 	random:   Random,
 }
 
-// The engine's state from the last step; steps: fixed steps since the last call, which the rpm moves at most 500 in each.
+// The engine's state from the last step; steps: fixed steps since the last call, the rpm moving at most 500 in
+// each.
 set_engine :: proc(voice: ^Engine_Voice, speed, throttle: f32, fire: [ENGINE_CYLINDERS]bool, steps: int) {
 	wanted := int(clamp(speed * 30 / math.PI, ENGINE_LOWEST_RPM, ENGINE_HIGHEST_RPM))
 	reach := ENGINE_RPM_PER_STEP * max(steps, 1)
