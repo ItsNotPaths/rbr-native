@@ -1,6 +1,8 @@
 // rbr-levelgen <out.glb>: a test ground as one standard glb level (docs/scene.md): strips of each kind of surface, a
 // ramp to jump, a banked turn, washboard, a wall to hit, props of every body, soft triggers, bounds round the field and
 // a road around it all.
+// rbr-levelgen --bushes <out.glb>: a flat gravel field, a straight road up its middle and four patches of bushes
+// beside it, each a part of the stages' bushes on its own: stems, small soft spheres, both, big soft spheres.
 package test_ground
 
 import "core:encoding/json"
@@ -26,6 +28,18 @@ RING_LIFT :: 0.01 // m over the ground, against two faces at one height
 TILE :: 25 // m, the ground's squares
 FIELD_HALF :: [2]f32{12 * TILE, 14 * TILE} // m, the ground's reach from the middle
 BOUNDS_DEPTH :: 20 // m, how far in from the field's edge the bounds reach
+// The bush field: patches of 3 by 4 bushes, west to east of the road: stems, small spheres, both, big spheres.
+BUSH_FIELD_HALF :: [2]f32{100, 150}
+BUSH_ROAD_END :: 130 // m either way of the middle along y
+BUSH_SPACING :: 5 // m
+BUSH_STEM_HALF :: [3]f32{0.125, 0.125, 0.95} // a British bush's post
+SMALL_BUSH :: Bush_Sphere{0.6, 0.5} // a leafy bush's
+BIG_BUSH :: Bush_Sphere{3, 0} // a Hokkaido bush's
+
+Bush_Sphere :: struct {
+	radius: f32,
+	height: f32, // m, its centre over the ground
+}
 
 Level_Writer :: struct {
 	level:       gltf.Gltf,
@@ -38,32 +52,84 @@ Level_Writer :: struct {
 Triangles :: [dynamic][3][3]f32
 
 main :: proc() {
-	if len(os.args) != 2 {
-		fmt.eprintln("usage: rbr-levelgen <out.glb>")
+	writer: Level_Writer
+	path: string
+	header: gltf.Scene_Header
+	if len(os.args) == 2 {
+		path = os.args[1]
+		header = write_test_ground(&writer)
+	} else if len(os.args) == 3 && os.args[1] == "--bushes" {
+		path = os.args[2]
+		header = write_bush_field(&writer)
+	} else {
+		fmt.eprintln("usage: rbr-levelgen <out.glb>, or rbr-levelgen --bushes <out.glb>")
 		os.exit(2)
 	}
-	writer: Level_Writer
-	add_ground(&writer)
-	add_washboard(&writer)
-	add_ramp(&writer)
-	add_banked_turn(&writer)
-	add_wall(&writer)
-	add_props(&writer)
-	add_triggers(&writer)
-	add_bounds(&writer)
-	add_route(&writer)
 	append(&writer.level.scenes, writer.scene)
-	gltf.set_scene_header(&writer.level, 0, {name = "Test ground", surface = "gravel"}) // every kind of ground; the car set up as for gravel
+	gltf.set_scene_header(&writer.level, 0, header)
 	bytes, error := gltf.encode_glb(&writer.level)
 	if error != nil {
 		fmt.eprintln("rbr-levelgen:", error)
 		os.exit(1)
 	}
-	if !importer.write_file_whole(os.args[1], bytes) {
-		fmt.eprintfln("rbr-levelgen: %s will not write", os.args[1])
+	if !importer.write_file_whole(path, bytes) {
+		fmt.eprintfln("rbr-levelgen: %s will not write", path)
 		os.exit(1)
 	}
-	fmt.println(os.args[1])
+	fmt.println(path)
+}
+
+write_test_ground :: proc(writer: ^Level_Writer) -> gltf.Scene_Header {
+	add_ground(writer)
+	add_washboard(writer)
+	add_ramp(writer)
+	add_banked_turn(writer)
+	add_wall(writer)
+	add_props(writer)
+	add_triggers(writer)
+	add_field_bounds(writer, FIELD_HALF)
+	add_route(writer)
+	return {name = "Test ground", surface = "gravel"} // every kind of ground; the car set up as for gravel
+}
+
+write_bush_field :: proc(writer: ^Level_Writer) -> gltf.Scene_Header {
+	ground := make(Triangles, context.temp_allocator)
+	tiles := [2]int{int(BUSH_FIELD_HALF.x / TILE), int(BUSH_FIELD_HALF.y / TILE)}
+	for row in -tiles.y ..< tiles.y {
+		for column in -tiles.x ..< tiles.x {
+			low := [2]f32{f32(column), f32(row)} * TILE
+			add_up(&ground, {low.x, low.y, 0}, {low.x + TILE, low.y, 0}, {low.x + TILE, low.y + TILE, 0}, {low.x, low.y + TILE, 0})
+		}
+	}
+	add_node(writer, "ground", surface_mesh(writer, "Gravel_Medium_Shallow", ground[:]), {}, 0, 1)
+	add_bush_patches(writer)
+	add_field_bounds(writer, BUSH_FIELD_HALF)
+	road := make([dynamic][3]f32, context.temp_allocator)
+	for along := f32(-BUSH_ROAD_END); along <= BUSH_ROAD_END; along += ROAD_KEY_SPACING do append(&road, [3]f32{0, along, 0})
+	add_road(writer, road[:])
+	return {name = "Bush field", surface = "gravel"}
+}
+
+// Each bush a fixed stem as the stages' British bushes, a soft sphere dragging as the stages' do, or both.
+add_bush_patches :: proc(writer: ^Level_Writer) {
+	Patch :: struct {
+		middle: f32, // m east of the road
+		stem:   bool,
+		sphere: Maybe(Bush_Sphere),
+	}
+	patches := [?]Patch{{-32, true, nil}, {-12, false, SMALL_BUSH}, {12, true, SMALL_BUSH}, {32, false, BIG_BUSH}}
+	faces := make(Triangles, context.temp_allocator)
+	add_box(&faces, {}, BUSH_STEM_HALF)
+	stem := surface_mesh(writer, "Bendable_Tree", faces[:])
+	for patch in patches {
+		places: [12][2]f32
+		for &at, index in places do at = {patch.middle + f32(index % 3 - 1) * BUSH_SPACING, (f32(index / 3) - 1.5) * BUSH_SPACING}
+		if patch.stem do for at in places do add_prop_node(writer, importer.FIXED_PROP_BODY, stem, {at.x, at.y, BUSH_STEM_HALF.z}, 0)
+		if sphere, has_sphere := patch.sphere.?; has_sphere {
+			shape := gltf.add_shape(&writer.level, gltf.Shape{type = "sphere", sphere = gltf.Sphere_Shape{sphere.radius}})
+			for at in places do add_trigger(writer, "bush", shape, {at.x, at.y, sphere.height}, {0, importer.SOFT_DRAG})
+		}
+	}
 }
 
 // The flat field in squares: tarmac by the west straight, gravel by the east, grass past the north turn, dirt past the
@@ -173,7 +239,7 @@ add_props :: proc(writer: ^Level_Writer) {
 		add_prop(writer, "WOODEN_FENCE_BAR", {middle.x, middle.y, 0.9}, math.atan2(next.y - at.y, next.x - at.x))
 	}
 	for pole in 0 ..< 4 do add_prop(writer, "LOG_POLE", {-20 + 10 * f32(pole), 80, 1.5}, 0)
-	for tree in 0 ..< 12 do add_prop(writer, "GENERIC", {-30 + 12 * f32(tree % 6), -30 + 60 * f32(tree / 6), 2.5}, 0)
+	for tree in 0 ..< 12 do add_prop(writer, importer.FIXED_PROP_BODY, {-30 + 12 * f32(tree % 6), -30 + 60 * f32(tree / 6), 2.5}, 0)
 }
 
 // A snow bank inside the east straight, bushes along the west one, a spectator area by the start, each pushing and
@@ -200,9 +266,9 @@ add_trigger :: proc(writer: ^Level_Writer, name: string, shape: int, centre: [3]
 	writer.level.nodes[node].extras = extras
 }
 
-// A wall quad along each edge of the field, so a car never drives off it.
-add_bounds :: proc(writer: ^Level_Writer) {
-	far, near := FIELD_HALF, FIELD_HALF - BOUNDS_DEPTH
+// A wall quad along each edge of a field reaching far from the middle, so a car never drives off it.
+add_field_bounds :: proc(writer: ^Level_Writer, far: [2]f32) {
+	near := far - BOUNDS_DEPTH
 	edges := [4][2][2]f32{{{-far.x, near.y}, {far.x, far.y}}, {{-far.x, -far.y}, {far.x, -near.y}}, {{near.x, -far.y}, {far.x, far.y}}, {{-far.x, -far.y}, {-near.x, far.y}}}
 	for edge in edges {
 		faces := make(Triangles, context.temp_allocator)
@@ -244,13 +310,17 @@ add_prop :: proc(writer: ^Level_Writer, body: string, centre: [3]f32, turn: f32)
 			add_box(&faces, {}, {1.5, 0.04, 0.06})
 		case "LOG_POLE":
 			add_box(&faces, {}, {0.15, 0.15, 1.5})
-		case "GENERIC":
+		case importer.FIXED_PROP_BODY:
 			add_box(&faces, {}, {0.25, 0.25, 2.5})
 			surface = "Tree_Medium"
 		}
 		mesh = surface_mesh(writer, surface, faces[:])
 		writer.mesh_of[body] = mesh
 	}
+	add_prop_node(writer, body, mesh, centre, turn)
+}
+
+add_prop_node :: proc(writer: ^Level_Writer, body: string, mesh: int, centre: [3]f32, turn: f32) {
 	node := add_node(writer, body, mesh, centre, turn, 1)
 	rbr := make(json.Object)
 	rbr["prop"] = json.String(body)
@@ -259,8 +329,7 @@ add_prop :: proc(writer: ^Level_Writer, body: string, centre: [3]f32, turn: f32)
 	writer.level.nodes[node].extras = extras
 }
 
-// The road's keys about ROAD_KEY_SPACING apart, each tangent through its neighbours, as a CUBICSPLINE translation
-// animation keyed by metres along it; the start 20 m in, the finish 20 m short, splits at its thirds.
+// The loop's keys about ROAD_KEY_SPACING apart.
 add_route :: proc(writer: ^Level_Writer) {
 	points := make([dynamic][3]f32, context.temp_allocator)
 	straight_keys := 2 * STRAIGHT_END / ROAD_KEY_SPACING
@@ -276,6 +345,12 @@ add_route :: proc(writer: ^Level_Writer) {
 		angle := math.PI * f32(key) / f32(turn_keys)
 		append(&points, [3]f32{TURN_RADIUS * math.cos(angle), STRAIGHT_END + TURN_RADIUS * math.sin(angle), 0})
 	}
+	add_road(writer, points[:])
+}
+
+// The road through the points as a CUBICSPLINE translation animation keyed by metres along it, each key's tangent
+// through its neighbours; the start 20 m in, the finish 20 m short, splits at its thirds.
+add_road :: proc(writer: ^Level_Writer, points: [][3]f32) {
 	key_count := len(points)
 	directions := make([][3]f32, key_count, context.temp_allocator)
 	for &direction, key in directions {
