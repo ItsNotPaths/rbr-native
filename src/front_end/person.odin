@@ -27,18 +27,21 @@ Driver_Controls :: struct {
 }
 
 // The people between the car's opaque parts and its glass, so the glass tints them.
-// cockpit: into the frame's cockpit pass, the car's interior; otherwise into the world, its outside.
+// cockpit: into the frame's cockpit pass, the car's interior, without the driver, whose eyes it looks through;
+// otherwise into the world, its outside.
 draw_car_with_people :: proc(car: ^Car_Model, people: ^[Seat]Maybe(Person_Model), frame: ^Frame, cockpit: bool, steering: Car_Steering, controls: Driver_Controls, driver: host.Passenger, seconds: f64) {
 	list := cockpit ? &frame.cockpit : &frame.world
+	seen := cockpit ? bit_set[Seat]{.Codriver} : ~bit_set[Seat]{}
 	draw_car_model(car, list, cockpit, false)
-	draw_people(people, car, frame, list, steering, controls, driver, seconds)
+	draw_people(people, seen, car, frame, list, steering, controls, driver, seconds)
 	draw_car_model(car, list, cockpit, true)
 }
 
-// Each person who loaded, at their seat in the car, once the car's nodes are placed this frame. driver: the body the
-// car shakes; seconds: the clock the clips and the hand's moves play on.
-draw_people :: proc(people: ^[Seat]Maybe(Person_Model), car: ^Car_Model, frame: ^Frame, list: ^Draw_List, steering: Car_Steering, controls: Driver_Controls, driver: host.Passenger, seconds: f64) {
+// Each person who loaded in a seen seat, at that seat in the car, once the car's nodes are placed this frame. driver:
+// the body the car shakes; seconds: the clock the clips and the hand's moves play on.
+draw_people :: proc(people: ^[Seat]Maybe(Person_Model), seen: bit_set[Seat], car: ^Car_Model, frame: ^Frame, list: ^Draw_List, steering: Car_Steering, controls: Driver_Controls, driver: host.Passenger, seconds: f64) {
 	for &held, seat in people {
+		if seat not_in seen do continue
 		person := (&held.?) or_continue
 		node := car.seats[seat].? or_continue
 		if !car.placed[node] do continue
