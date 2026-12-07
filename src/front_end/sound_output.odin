@@ -4,19 +4,15 @@ import "core:fmt"
 import "core:log"
 import "core:math/linalg"
 import "core:os"
-import sdl "vendor:sdl3"
 import "../dataset"
 import "../dataset_loader"
 import "../host"
 import "../sound"
 import sim "../../vendor/gravlparty/sim/rbr"
 
-// Rendered ahead of the device. The original kept 0.19 s; less answers the pedals sooner.
-SOUND_AHEAD :: 0.08 // s
-
-// A drive's sound: the device stream, the car's voices and what the last frame left for the next.
+// A drive's sound: the car's voices and what the last frame left for the next.
 Car_Sound :: struct {
-	stream:      ^sdl.AudioStream,
+	audio:       Audio,
 	bank:        ^sound.Car_Bank, // the voices point into it
 	voices:      sound.Car_Voices,
 	mixer:       sound.Mixer,
@@ -34,9 +30,8 @@ Codriver_Sound :: struct {
 	codriver: sound.Codriver,
 }
 
-// The local car's sound on the default device; none when there is no device or the dataset lacks it, and the drive
-// goes on silent.
-open_car_sound :: proc(session: ^host.Session, volumes: sound.Volumes) -> Maybe(Car_Sound) {
+// The local car's sound; none when the dataset lacks it, and the drive goes on silent.
+open_car_sound :: proc(session: ^host.Session, volumes: sound.Volumes, audio: Audio) -> Maybe(Car_Sound) {
 	bank := new(sound.Car_Bank)
 	problem: string
 	bank^, problem = sound.load_car_bank(session.setup.assets, session.setup.car, session.surface_names)
@@ -50,19 +45,8 @@ open_car_sound :: proc(session: ^host.Session, volumes: sound.Volumes) -> Maybe(
 		log.warnf("no sound: %s", teeth_error.problem)
 		return nil
 	}
-	if !sdl.InitSubSystem({.AUDIO}) {
-		log.warnf("no sound: %s", sdl.GetError())
-		return nil
-	}
-	spec := sdl.AudioSpec{format = .F32, channels = 2, freq = sound.OUTPUT_RATE}
-	stream := sdl.OpenAudioDeviceStream(sdl.AUDIO_DEVICE_DEFAULT_PLAYBACK, &spec, nil, nil)
-	if stream == nil {
-		log.warnf("no sound: %s", sdl.GetError())
-		sdl.QuitSubSystem({.AUDIO})
-		return nil
-	}
-	sdl.ResumeAudioStreamDevice(stream)
-	result := Car_Sound{stream = stream, bank = bank, mixer = {volumes = volumes}, ticks = session.world.ticks, teeth = teeth}
+	drop_audio_queue(audio)
+	result := Car_Sound{audio = audio, bank = bank, mixer = {volumes = volumes}, ticks = session.world.ticks, teeth = teeth}
 	result.gear = host.local_car(session).state.drivetrain.gear
 	result.voices = sound.start_car_voices(bank)
 	result.codriver = open_codriver(session)
@@ -103,8 +87,7 @@ route_distance :: proc(session: ^host.Session) -> f32 {
 }
 
 close_car_sound :: proc(car_sound: ^Car_Sound) {
-	sdl.DestroyAudioStream(car_sound.stream)
-	sdl.QuitSubSystem({.AUDIO})
+	drop_audio_queue(car_sound.audio)
 }
 
 // The frame's samples, enough to keep the device SOUND_AHEAD ahead, heard from the camera.
@@ -121,15 +104,12 @@ feed_car_sound :: proc(car_sound: ^Car_Sound, session: ^host.Session, eye, ahead
 	codriver, has_codriver := &car_sound.codriver.?
 	if has_codriver do sound.reach_calls(&codriver.codriver, codriver.bank, route_distance(session), linalg.length(seat.state.body.velocity))
 
-	queued := int(sdl.GetAudioStreamQueued(car_sound.stream)) / (2 * size_of(f32))
-	wanted := int(SOUND_AHEAD * sound.OUTPUT_RATE) - queued
-	if wanted <= 0 do return
-	frames := make([]f32, 2 * wanted, context.temp_allocator)
+	frames := audio_frames_wanted(car_sound.audio)
+	if frames == nil do return
 	sound.mix_car(&car_sound.voices, car_sound.bank, &car_sound.mixer, noise, inside, frames, frame_time)
 	sound.mix_shots(&car_sound.mixer, frames)
 	if has_codriver do sound.mix_codriver(&codriver.codriver, &car_sound.mixer, frames)
-	for &sample in frames do sample = clamp(sample, -1, 1)
-	sdl.PutAudioStreamData(car_sound.stream, raw_data(frames), i32(len(frames) * size_of(f32)))
+	play_audio_frames(car_sound.audio, frames)
 }
 
 // One corner's suspension and drive shaft.

@@ -4,6 +4,7 @@
 package front_end
 
 import "core:fmt"
+import "core:log"
 import "core:os"
 import "core:slice"
 import "core:strings"
@@ -32,7 +33,7 @@ MENU_TITLES := [Menu_Screen]cstring {
 // the screens a drive's picks run through, each shown above the next
 DRIVE_PICKS :: [?]Menu_Screen{.Car, .Stage, .Road}
 MAIN_ROWS := []string{"Drive", "Sound"}
-VOLUME_ROWS := []string{"Engine", "Effects", "Tyres", "Co-driver"}
+VOLUME_ROWS := []string{"Engine", "Effects", "Tyres", "Co-driver", "Music"}
 VOLUME_STEP :: 0.05 // the original's sliders'
 
 FLAT_AREA :: "Flat area" // the stage list's first row, for no stage
@@ -119,8 +120,16 @@ menu_pick :: proc(menu: ^Menu) -> host.Session_Setup {
 }
 
 // Until a pick that drives; false when the window closes or the player leaves the first screen.
-menu_screen :: proc(gpu: ^Gpu, input: ^Input, menu: ^Menu) -> bool {
+menu_screen :: proc(gpu: ^Gpu, input: ^Input, menu: ^Menu, audio: Maybe(Audio)) -> bool {
+	music := open_menu_music(menu.assets)
+	defer if track, has_track := &music.?; has_track do sound.close_music(track)
 	for read_input(input) {
+		if device, has_device := audio.?; has_device {
+			if frames := audio_frames_wanted(device); frames != nil {
+				if track, has_track := &music.?; has_track do sound.mix_music(track, frames, menu.volumes.music, input.frame_time)
+				play_audio_frames(device, frames)
+			}
+		}
 		rows := menu.labels[menu.screen]
 		cursor := &menu.cursors[menu.screen]
 		if len(rows) > 0 {
@@ -144,6 +153,23 @@ menu_screen :: proc(gpu: ^Gpu, input: ^Input, menu: ^Menu) -> bool {
 		if leaving do return true
 	}
 	return false
+}
+
+// The game's menu track from sound/music.forms; none without it, and the menu is silent.
+@(private = "file")
+open_menu_music :: proc(assets: string) -> Maybe(sound.Music) {
+	choices: dataset.Music_Choices
+	if problem := dataset_loader.load_form(fmt.tprintf("%s/sound/music.forms", assets), choices, context.temp_allocator); problem != "" {
+		log.warnf("no menu music: %s", problem)
+		return nil
+	}
+	path := fmt.tprintf("%s/sound/%s", assets, choices.menu)
+	music, error := sound.open_music(path)
+	if error != .None {
+		log.warnf("no menu music: %s: %v", path, error)
+		return nil
+	}
+	return music
 }
 
 // The cursor's row picked: on to the next screen, or true when the pick drives.
@@ -194,8 +220,10 @@ volume_of :: proc(volumes: ^sound.Volumes, row: int) -> ^f32 {
 		return &volumes.effects
 	case 2:
 		return &volumes.tyres
+	case 3:
+		return &volumes.codriver
 	}
-	return &volumes.codriver
+	return &volumes.music
 }
 
 // "<name>, <conditions>", as much of it as the header has; the folder without a name.
