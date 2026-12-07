@@ -24,6 +24,8 @@ jobs:
           sudo apt-get update && sudo apt-get install -y libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxi-dev \
             libxfixes-dev libxss-dev libxtst-dev libxinerama-dev libxkbcommon-dev libwayland-dev wayland-protocols \
             libdecor-0-dev libudev-dev libdbus-1-dev libasound2-dev libpulse-dev
+      - name: Odin's stb libraries, which it ships unbuilt on Linux
+        run: cd "$(odin root)/vendor/stb/src" && ./build_stb.sh unix
       - run: ./download-deps.sh
       - run: ./build.sh --version "${{ inputs.version || 'dev' }}"
       - run: odin test tests -vet -strict-style -out:build/tests.bin
