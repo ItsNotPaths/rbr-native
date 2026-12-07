@@ -95,6 +95,18 @@ start_session :: proc(setup: Session_Setup) -> (session: ^Session, problem: stri
 
 // Back to the start: a new world, the car at rest there and every prop where the stage put it.
 restart_session :: proc(session: ^Session) -> (problem: string) {
+	entry := local_car(session)^
+	return rejoin(session, start_state(entry.car, session.world.level, on_stage(session.setup)))
+}
+
+// Restarted with the local car at rest distance metres along the stage's road, facing down it.
+restart_session_on_road :: proc(session: ^Session, distance: f32) -> (problem: string) {
+	entry := local_car(session)^
+	return rejoin(session, road_state(entry.car, session.world.level, distance))
+}
+
+@(private = "file")
+rejoin :: proc(session: ^Session, state: sim.Car_State) -> (problem: string) {
 	entry := local_car(session)^ // its seat empties with the world
 	level := session.world.level
 	end_prediction(session)
@@ -104,7 +116,7 @@ restart_session :: proc(session: ^Session) -> (problem: string) {
 	session.passengers[session.seat] = {}
 	session.heard_hits = {}
 	if !sim.start_sim(session.world, level) do return "the world refused the level"
-	if !sim.join(session.world, session.seat, entry.car, entry.tyre, entry.assists, start_state(entry.car, level, on_stage(session.setup))) {
+	if !sim.join(session.world, session.seat, entry.car, entry.tyre, entry.assists, state) {
 		return "the world refused the car"
 	}
 	return ""
@@ -147,7 +159,12 @@ is_gltf_level :: proc(stage: string) -> bool {
 // At rest on the start line facing down the road, or in the middle of the flat area.
 start_state :: proc(car: sim.Car, level: sim.Level, staged: bool) -> sim.Car_State {
 	if !staged do return sim.rest_car(car, .Full, {0, 0, 0.6}, 1)
-	progress := sim.progress_at_distance(level.route_spline, level.lines.start)
+	return road_state(car, level, level.lines.start)
+}
+
+@(private = "file")
+road_state :: proc(car: sim.Car, level: sim.Level, distance: f32) -> sim.Car_State {
+	progress := sim.progress_at_distance(level.route_spline, distance)
 	position, orientation := sim.place_car(level.route_spline, progress, nil, false)
 	state := sim.rest_car(car, .Full, position, orientation)
 	state.progress = progress
