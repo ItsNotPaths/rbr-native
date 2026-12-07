@@ -323,6 +323,10 @@ Car_Sounds :: struct {
 	pop_volume:               f32,
 	bangs:                    []string, // the exhaust's backfires
 	bang_volume:              f32,
+	knocks:                   []string, // the suspension hitting its bump rubber
+	knock_volume:             f32,
+	shaft_clunks:             []string, // a broken drive shaft, once a wheel turn
+	shaft_clunk_volume:       f32,
 }
 Car_Engine_Sound :: struct {
 	car:    string, // cars/<car>

@@ -174,6 +174,8 @@ read_car_sounds :: proc(game_directory: string, entries: []Audio_Entry, reader: 
 	// every car's own list names the same pops
 	sounds.pops = numbered_sound_paths(entries, effects, "CAR0::EXHAUSTNEW", "Pop", 1, reader)
 	sounds.bangs = numbered_sound_paths(entries, effects, "CAR::BANGS", "bang", 1, reader)
+	sounds.knocks = numbered_sound_paths(entries, effects, "CAR::SUSPENSION", "Sus", 1, reader)
+	sounds.shaft_clunks = numbered_sound_paths(entries, effects, "CAR::DRIVESHAFT", "DS", 1, reader)
 	sounds.impacts = numbered_sound_paths(entries, impacts, "IMPACT::RANGED", "Snd", 0, reader)
 	sounds.screams = numbered_sound_paths(entries, impacts, "IMPACT::SPEECH", "Snd", 0, reader)
 
@@ -182,6 +184,8 @@ read_car_sounds :: proc(game_directory: string, entries: []Audio_Entry, reader: 
 	sounds.turbo_volume = ini_number(volumes, "AMP::SOUNDS", "Turbo", reader)
 	sounds.pop_volume = ini_number(volumes, "AMP::SOUNDS", "ExhaustPop", reader)
 	sounds.bang_volume = ini_number(volumes, "AMP::SOUNDS", "Bang", reader)
+	sounds.knock_volume = ini_number(volumes, "AMP::SOUNDS", "Suspension", reader)
+	sounds.shaft_clunk_volume = ini_number(volumes, "AMP::SOUNDS", "DriveShaftBroken", reader)
 	sounds.impact_volume = ini_number(volumes, "AMP::SOUNDS", "Impacts", reader) * ini_number(ingame, "SOUNDDEF::RANGED", "Volume", reader)
 	sounds.scream_volume = ini_number(volumes, "AMP::SOUNDS", "ImpactScreams", reader)
 	sounds.gearbox_whine_volume = ini_number(volumes, "AMP::SOUNDS", "EngineTransmission", reader)

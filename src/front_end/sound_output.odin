@@ -23,6 +23,7 @@ Car_Sound :: struct {
 	ticks:       u64, // the world's at the last frame
 	hub_heights: [sim.Corner]Maybe(f32), // each tyre's last step, for how fast it is pressed in
 	gear:        sim.Gear, // engaged at the last frame
+	in_rubber:   [sim.Corner]bool, // each suspension past its bump rubber at the last frame
 	teeth:       dataset.Car_Gear_Teeth,
 	codriver:    Maybe(Codriver_Sound), // none off a game stage, or without the words
 }
@@ -131,6 +132,20 @@ feed_car_sound :: proc(car_sound: ^Car_Sound, session: ^host.Session, eye, ahead
 	sdl.PutAudioStreamData(car_sound.stream, raw_data(frames), i32(len(frames) * size_of(f32)))
 }
 
+// One corner's suspension and drive shaft.
+@(private = "file")
+corner_noise :: proc(car_sound: ^Car_Sound, seat: sim.Car_Seat, wheel: sim.Wheel_Report, corner: sim.Corner) -> (noise: sound.Corner_Noise) {
+	state := seat.state.wheels[corner]
+	setup := seat.car.wheels[corner].spring_damper
+	body := seat.state.body
+	noise.hub = body.position + linalg.quaternion_mul_vector3(body.orientation, wheel.pose.hub)
+	in_rubber := state.travel + setup.platform_height < setup.inner_bump_rubber
+	if in_rubber && !car_sound.in_rubber[corner] && state.travel_speed < 0 do noise.knock = -state.travel_speed
+	car_sound.in_rubber[corner] = in_rubber
+	if corner in seat.state.drivetrain_health.broken_half_shafts do noise.loose_spin = seat.state.drivetrain.speeds[sim.WHEEL_PARTS[corner]]
+	return
+}
+
 // The gearbox's part of the car's noise; the load is the crank's torque while a gear is in.
 @(private = "file")
 transmission_noise :: proc(car_sound: ^Car_Sound, seat: sim.Car_Seat, drive: sim.Drive_Report) -> (noise: sound.Transmission_Noise) {
@@ -173,6 +188,9 @@ car_noise :: proc(car_sound: ^Car_Sound, seat: sim.Car_Seat, steps: int) -> (noi
 	noise.blow_off = drive.blow_off.? or_else 0
 	for cylinder in state.engine.cylinders do noise.cylinder_air += cylinder.air / len(state.engine.cylinders)
 	elapsed := f32(max(steps, 1)) * sim.STEP_TIME
+	for wheel, corner in drive.wheels {
+		noise.corners[int(corner)] = corner_noise(car_sound, seat, wheel, corner)
+	}
 	for wheel, corner in drive.wheels {
 		contact, touching := wheel.contact.?
 		tyre, pressed := wheel.output.tyre.?

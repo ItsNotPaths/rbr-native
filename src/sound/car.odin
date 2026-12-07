@@ -44,6 +44,8 @@ POP_RICH :: 0.0005 // kg more from a cylinder event twice as rich or richer
 POP_STRONG :: 0.8 // past it a pop picks past the first four
 BANG_STRENGTH :: 0.9
 POP_NEAR :: 50
+KNOCK_SPEED :: 0.8 // m/s into the bump rubber the suspension knocks at
+CLUNK_SPIN :: 10 // rad/s a wheel on a broken shaft clunks above, once a turn
 GEAR_CHANGE_GAIN :: 0.9
 DOG_RING_GAIN :: 0.7 // at the clutch fully engaged
 
@@ -59,7 +61,14 @@ Car_Noise :: struct {
 	wheels:       [CORNERS]Maybe(Wheel_Noise), // none off the ground
 	transmission: Transmission_Noise,
 	impacts:      []Impact_Noise, // since the last frame
+	corners:      [CORNERS]Corner_Noise,
 	steps:        int, // fixed steps since the last frame
+}
+
+Corner_Noise :: struct {
+	hub:        [3]f32, // world
+	knock:      Maybe(f32), // m/s the suspension went into its bump rubber at, this frame
+	loose_spin: Maybe(f32), // rad/s of a wheel whose drive shaft is broken
 }
 
 // One hit on the body, world frame.
@@ -103,6 +112,7 @@ Car_Voices :: struct {
 	spots:   [dynamic]Impact_Spot, // hits still sounding
 	venting: Blow_Off_Voice,
 	exhaust: Exhaust_Voice,
+	clunks:  [CORNERS]f32, // s toward each wheel's next clunk
 	scream:  f32, // s left of the crew's cry
 	wheels:  [CORNERS]Wheel_Voice,
 	random:  Random,
@@ -150,6 +160,7 @@ mix_car :: proc(voices: ^Car_Voices, bank: ^Car_Bank, mixer: ^Mixer, noise: Car_
 	}
 
 	vent_blow_off(&voices.venting, bank, mixer, noise.position, noise.blow_off, frame_time)
+	shake_corners(voices, bank, mixer, noise.corners, inside, frame_time)
 	burn_exhaust(&voices.exhaust, &voices.random, bank, mixer, noise, frame_time)
 	if inside do mix_transmission(voices, bank, mixer, noise.transmission, mono, frames, frame_time)
 	hear_impacts(voices, bank, mixer, noise.impacts, inside, frame_time)
@@ -206,6 +217,24 @@ mix_transmission :: proc(voices: ^Car_Voices, bank: ^Car_Bank, mixer: ^Mixer, tr
 	clip := &bank.dog_rings[next_random(&voices.random) % u32(len(bank.dog_rings))]
 	gain := DOG_RING_GAIN * transmission.clutch_engaged * mixer.volumes.effects
 	play_shot(mixer, {clip = clip, pitch = 1, gain = gain, placement = {mixer.listener.position, 1}})
+}
+
+// The suspension knocking into its bump rubber, heard inside the car; a broken drive shaft clunking once a wheel turn.
+@(private = "file")
+shake_corners :: proc(voices: ^Car_Voices, bank: ^Car_Bank, mixer: ^Mixer, corners: [CORNERS]Corner_Noise, inside: bool, frame_time: f32) {
+	for corner, index in corners {
+		if knock, knocked := corner.knock.?; knocked && inside && knock > KNOCK_SPEED && len(bank.knocks) > 0 {
+			clip := &bank.knocks[next_random(&voices.random) % u32(len(bank.knocks))]
+			play_shot(mixer, {clip = clip, pitch = 1, gain = bank.knock_volume * mixer.volumes.effects, placement = {corner.hub, TYRE_NEAR}})
+		}
+		spin, loose := corner.loose_spin.?
+		if !loose || abs(spin) <= CLUNK_SPIN || len(bank.shaft_clunks) == 0 do continue
+		voices.clunks[index] += frame_time
+		if voices.clunks[index] <= 2 * math.PI / abs(spin) do continue
+		voices.clunks[index] = 0
+		clip := &bank.shaft_clunks[next_random(&voices.random) % u32(len(bank.shaft_clunks))]
+		play_shot(mixer, {clip = clip, pitch = 1, gain = bank.shaft_clunk_volume * mixer.volumes.effects, placement = {corner.hub, TYRE_NEAR}})
+	}
 }
 
 Exhaust_Voice :: struct {

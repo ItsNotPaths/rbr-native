@@ -6,30 +6,34 @@ import "../dataset_loader"
 
 // A car's recordings, loaded once for a drive, and the tyre sound of each of the level's materials.
 Car_Bank :: struct {
-	engine:          []Engine_Point,
-	engine_volume:   f32,
-	rolling:         [dataset.Tyre_Noise]Clip,
-	skidding:        [dataset.Tyre_Noise]Clip,
-	rumble:          Clip,
-	grit:            []Clip,
-	grit_volume:     f32,
-	turbo:           Clip,
-	turbo_volume:    f32,
-	blow_off:        Clip,
-	blow_off_volume: f32,
-	whine:           Clip,
-	whine_volumes:   [2]f32, // the gearbox's, the final drive's
-	gear_changes:    []Clip,
-	dog_rings:       []Clip,
-	pops:            []Clip,
-	pop_volume:      f32,
-	bangs:           []Clip,
-	bang_volume:     f32,
-	impacts:         []Clip,
-	impact_volume:   f32,
-	screams:         []Clip,
-	scream_volume:   f32,
-	surfaces:        []dataset.Tyre_Sound, // by Level.materials
+	engine:             []Engine_Point,
+	engine_volume:      f32,
+	rolling:            [dataset.Tyre_Noise]Clip,
+	skidding:           [dataset.Tyre_Noise]Clip,
+	rumble:             Clip,
+	grit:               []Clip,
+	grit_volume:        f32,
+	turbo:              Clip,
+	turbo_volume:       f32,
+	blow_off:           Clip,
+	blow_off_volume:    f32,
+	whine:              Clip,
+	whine_volumes:      [2]f32, // the gearbox's, the final drive's
+	gear_changes:       []Clip,
+	dog_rings:          []Clip,
+	pops:               []Clip,
+	pop_volume:         f32,
+	bangs:              []Clip,
+	bang_volume:        f32,
+	knocks:             []Clip,
+	knock_volume:       f32,
+	shaft_clunks:       []Clip,
+	shaft_clunk_volume: f32,
+	impacts:            []Clip,
+	impact_volume:      f32,
+	screams:            []Clip,
+	scream_volume:      f32,
+	surfaces:           []dataset.Tyre_Sound, // by Level.materials
 }
 
 // The car's sounds from the dataset's sound/; surface_names: the level's materials by their materials.forms names,
@@ -76,6 +80,9 @@ load_car_bank :: proc(assets, car: string, surface_names: []string, allocator :=
 	if bank.pops, problem = clips(folder, sounds.pops, allocator); problem != "" do return
 	if bank.bangs, problem = clips(folder, sounds.bangs, allocator); problem != "" do return
 	bank.pop_volume, bank.bang_volume = sounds.pop_volume, sounds.bang_volume
+	if bank.knocks, problem = clips(folder, sounds.knocks, allocator); problem != "" do return
+	if bank.shaft_clunks, problem = clips(folder, sounds.shaft_clunks, allocator); problem != "" do return
+	bank.knock_volume, bank.shaft_clunk_volume = sounds.knock_volume, sounds.shaft_clunk_volume
 	if bank.impacts, problem = clips(folder, sounds.impacts, allocator); problem != "" do return
 	if bank.screams, problem = clips(folder, sounds.screams, allocator); problem != "" do return
 	bank.impact_volume, bank.scream_volume = sounds.impact_volume, sounds.scream_volume
