@@ -2,6 +2,7 @@ package importer
 
 import "core:fmt"
 import "core:math"
+import "../dataset"
 import sim "../../vendor/gravlparty/sim/rbr"
 
 DIFFERENTIAL_NAMES := [sim.Differential_Position]string {
@@ -83,6 +84,18 @@ lock_map :: proc(reader: ^Field_Reader, files: Car_Files, differential: string) 
 		lock.speeds[point] = setup_number(reader, files, group, fmt.tprintf("%sSpeedMapVelocity_%02d", differential, point))
 		lock.factors[point] = setup_number(reader, files, group, fmt.tprintf("%sSpeedMapFactor_%02d", differential, point))
 	}
+	return
+}
+
+// The teeth the game's transmission whine read: each gear's pinion and the final drive's gear, of the setup's picks.
+import_gear_teeth :: proc(forward_gears: int, files: Car_Files, reader: ^Field_Reader, allocator := context.allocator) -> (teeth: dataset.Car_Gear_Teeth) {
+	teeth_of :: proc(reader: ^Field_Reader, files: Car_Files, id_name, part: string) -> int {
+		return int(options_number(reader, files, "DriveOptions", fmt.tprintf("%s%s", gear_list_name(reader, files, id_name), part)))
+	}
+	teeth.reverse_pinion = teeth_of(reader, files, "GearId0", "Pinion")
+	teeth.forward_pinions = make([]int, forward_gears, allocator)
+	for &pinion, gear in teeth.forward_pinions do pinion = teeth_of(reader, files, fmt.tprintf("GearId%d", gear + 2), "Pinion")
+	teeth.final_drive_gear = teeth_of(reader, files, "FinalDriveId", "Gear")
 	return
 }
 

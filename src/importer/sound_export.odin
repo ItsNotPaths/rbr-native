@@ -167,19 +167,35 @@ read_car_sounds :: proc(game_directory: string, entries: []Audio_Entry, reader: 
 	sounds.rumble = sound_path(entries, effects, "CAR::RUMBLE", "Rumble", reader)
 	sounds.turbo = sound_path(entries, effects, "CAR::OTHER", "Turbo", reader)
 	sounds.blow_off = sound_path(entries, effects, "CAR::OTHER", "Valve", reader)
-	grit := make([dynamic]string, context.temp_allocator)
-	for index := 0; ; index += 1 {
-		key := fmt.tprintf("Snd%d", index)
-		if _, found := sound_ini_value(impacts, "IMPACT::GRUS", key); !found do break
-		append(&grit, sound_path(entries, impacts, "IMPACT::GRUS", key, reader))
-	}
-	sounds.grit = grit[:]
+	sounds.whine = sound_path(entries, effects, "CAR::TRANSMISSION", "Transmission", reader)
+	sounds.gear_changes = numbered_sound_paths(entries, effects, "CAR::TRANSMISSION", "GearChange", 1, reader)
+	sounds.dog_rings = numbered_sound_paths(entries, effects, "CAR::DOGRINGS", "DR", 1, reader)
+	sounds.grit = numbered_sound_paths(entries, impacts, "IMPACT::GRUS", "Snd", 0, reader)
+	sounds.impacts = numbered_sound_paths(entries, impacts, "IMPACT::RANGED", "Snd", 0, reader)
+	sounds.screams = numbered_sound_paths(entries, impacts, "IMPACT::SPEECH", "Snd", 0, reader)
 
 	sounds.engine_volume = ini_number(volumes, "AMP::SOUNDS", "Engine", reader)
 	sounds.grit_volume = ini_number(volumes, "AMP::SOUNDS", "GravelParticles", reader) * ini_number(ingame, "SOUNDDEF::TIRE", "Volume", reader)
 	sounds.turbo_volume = ini_number(volumes, "AMP::SOUNDS", "Turbo", reader)
+	sounds.impact_volume = ini_number(volumes, "AMP::SOUNDS", "Impacts", reader) * ini_number(ingame, "SOUNDDEF::RANGED", "Volume", reader)
+	sounds.scream_volume = ini_number(volumes, "AMP::SOUNDS", "ImpactScreams", reader)
+	sounds.gearbox_whine_volume = ini_number(volumes, "AMP::SOUNDS", "EngineTransmission", reader)
+	sounds.final_drive_whine_volume = ini_number(volumes, "AMP::SOUNDS", "TransmissionDiff", reader)
 	sounds.blow_off_volume = ini_number(volumes, "AMP::SOUNDS", "BlowOffValve", reader) * ini_number(ingame, "SOUNDDEF::BLOWOFFVALVE", "Volume", reader)
 	return
+}
+
+// The wavs of a section's numbered keys, <prefix><first>, <prefix><first + 1>... up to the first missing.
+@(private = "file")
+numbered_sound_paths :: proc(entries: []Audio_Entry, values: []Ini_Value, section, prefix: string, first: int, reader: ^Field_Reader) -> []string {
+	paths := make([dynamic]string, context.temp_allocator)
+	for index := first; ; index += 1 {
+		key := fmt.tprintf("%s%d", prefix, index)
+		if _, found := sound_ini_value(values, section, key); !found do break
+		append(&paths, sound_path(entries, values, section, key, reader))
+	}
+	if len(paths) == 0 do report(reader, "no %s %s%d", section, prefix, first)
+	return paths[:]
 }
 
 // A wav an .ini names as "Audio\Cars\Effects\turbo", as its path under sound/.

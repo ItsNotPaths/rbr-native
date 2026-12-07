@@ -8,6 +8,14 @@ Car_Placement :: struct {
 	centre_of_gravity: [3]f32, // m, in the vehicle frame the files and the model share: the car frame's origin
 }
 
+// Beside the (car ...) form in each cars/<car>/<surface>.forms: the teeth the transmission whine follows. The
+// gearbox sings at the driven carrier's turns times the engaged gear's pinion teeth, the final drive at its gear's.
+Car_Gear_Teeth :: struct {
+	reverse_pinion:   int,
+	forward_pinions:  []int, // by forward gear
+	final_drive_gear: int,
+}
+
 // cars/<car>/cameras.forms: the car's own cameras, in the vehicle frame the files and the model share, sim axes; a
 // host takes the centre of gravity off as it does for the model. Up is always the car's.
 Car_Cameras :: struct {
@@ -290,18 +298,27 @@ Tyre_Sound :: struct {
 // sound/car.forms: the files of the car sounds, paths under sound/, and their loudness: a factor on the player's
 // volume, the install's audio.ini and the game's ingame.ini folded in.
 Car_Sounds :: struct {
-	engines:         []Car_Engine_Sound,
-	engine_volume:   f32,
-	rolling:         [Tyre_Noise]string, // loops
-	skidding:        [Tyre_Noise]string, // loops
-	wet:             string, // loop, the water a tyre throws up
-	rumble:          string, // loop, a tyre on loose ground
-	grit:            []string, // gravel against the wheel arch; one at random each hit
-	grit_volume:     f32,
-	turbo:           string, // loop
-	turbo_volume:    f32,
-	blow_off:        string,
-	blow_off_volume: f32,
+	engines:                  []Car_Engine_Sound,
+	engine_volume:            f32,
+	rolling:                  [Tyre_Noise]string, // loops
+	skidding:                 [Tyre_Noise]string, // loops
+	wet:                      string, // loop, the water a tyre throws up
+	rumble:                   string, // loop, a tyre on loose ground
+	grit:                     []string, // gravel against the wheel arch; one at random each hit
+	grit_volume:              f32,
+	turbo:                    string, // loop
+	turbo_volume:             f32,
+	blow_off:                 string,
+	blow_off_volume:          f32,
+	whine:                    string, // loop, the transmission's tone, played at two pitches: the gearbox and the final drive
+	gearbox_whine_volume:     f32,
+	final_drive_whine_volume: f32,
+	gear_changes:             []string, // one at random each change
+	dog_rings:                []string, // one at random each rattle of a slipping clutch
+	impacts:                  []string, // the body's hits, softest first: the harder the hit, the later the pick
+	impact_volume:            f32,
+	screams:                  []string, // the crew's, on the hardest hits
+	scream_volume:            f32,
 }
 Car_Engine_Sound :: struct {
 	car:    string, // cars/<car>
@@ -333,5 +350,5 @@ Codriver_Word :: struct {
 }
 
 // Bumped whenever rbr-import's output changes shape; an install stamped with another number imports again.
-DATASET_VERSION :: 9
+DATASET_VERSION :: 10
 DATASET_VERSION_FILE :: "dataset_version"

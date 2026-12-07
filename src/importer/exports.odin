@@ -78,6 +78,7 @@ export_car_physics :: proc(game_directory, output_directory: string, progress: ^
 
 	cars := new([len(CARS)][len(SURFACES)]sim.Car, context.temp_allocator)
 	placements: [len(CARS)][len(SURFACES)]dataset.Car_Placement
+	teeth: [len(CARS)][len(SURFACES)]dataset.Car_Gear_Teeth
 	folders := CAR_FOLDERS
 	start_units(progress, len(CARS))
 	for car, car_index in CARS {
@@ -96,6 +97,7 @@ export_car_physics :: proc(game_directory, output_directory: string, progress: ^
 			import_chassis(result, files, &reader)
 			placements[car_index][surface_index] = import_car_placement(files, &reader)
 			import_drivetrain(&result.drivetrain, files, &reader)
+			teeth[car_index][surface_index] = import_gear_teeth(result.drivetrain.forward_gears, files, &reader, context.temp_allocator)
 			import_control_unit(&result.control_unit, result.drivetrain.forward_gears, files, &reader)
 			import_engine(&result.engine, files, &reader)
 			if model_problem != "" do continue
@@ -125,6 +127,7 @@ export_car_physics :: proc(game_directory, output_directory: string, progress: ^
 			builder = strings.builder_make(context.temp_allocator)
 			strings.write_string(&builder, surfaces[surface_index])
 			write_forms(&builder, placements[car_index][surface_index])
+			write_forms(&builder, teeth[car_index][surface_index])
 			path := path_join(folder, fmt.tprintf("%s.forms", surface))
 			if !write_file_whole(path, builder.buf[:]) do return .Write_Failed
 		}

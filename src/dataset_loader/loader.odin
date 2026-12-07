@@ -42,6 +42,15 @@ load_car_placement :: proc(path: string, allocator := context.allocator) -> (pla
 	return
 }
 
+// The teeth of a car file's gears, for the transmission whine.
+load_car_gear_teeth :: proc(path: string, allocator := context.allocator) -> (teeth: dataset.Car_Gear_Teeth, error: Load_Error) {
+	file, open_problem := open_forms(path, allocator)
+	if open_problem != "" do return teeth, {open_problem}
+	defer forms.close(file)
+	error.problem = read_fields(file, path, teeth, allocator) // before the return reads teeth
+	return
+}
+
 @(private = "file")
 open_forms :: proc(path: string, allocator: runtime.Allocator) -> (file: ^forms.File, problem: string) {
 	if !os.exists(path) do return nil, no_such_file(path, allocator)
